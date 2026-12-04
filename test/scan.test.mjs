@@ -92,3 +92,13 @@ test("in a git work tree, leaves out what .gitignore ignores but keeps untracked
   const paths = new Set(scan(dir).candidates.map((c) => c.path));
   assert.deepEqual([...paths].sort(), ["src/tracked.ts", "src/untracked.ts"]);
 });
+
+test("finds the TLS settings of common servers and the connections to them", () => {
+  const result = scan(SAMPLE);
+  const has = (file, pattern, line) => at(result, file).some((c) => c.pattern === pattern && c.line === line);
+  assert.ok(has("deploy/postgresql.conf", "server-tls", 3));
+  assert.ok(has("deploy/pgbouncer.ini", "server-tls", 3) && has("deploy/pgbouncer.ini", "server-tls", 4));
+  assert.ok(has("deploy/valkey.conf", "server-tls", 2) && has("deploy/valkey.conf", "server-tls", 3));
+  assert.ok(has("deploy/haproxy.cfg", "server-tls", 2) && has("deploy/haproxy.cfg", "server-tls", 4));
+  assert.ok(has("src/db/connect.ts", "tls-client", 1) && has("src/db/connect.ts", "tls-client", 2));
+});
