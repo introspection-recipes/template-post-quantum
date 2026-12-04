@@ -56,7 +56,17 @@ Write `$OUT/run.json`:
 
 `mode` is `interactive` when a person can answer in this session, and `delegated` when the task came from another agent or has no one to answer (the task's metadata says `"pq": {"mode": "delegated"}`, or the first interactive tool call is declined). A delegated run never asks: where a step would ask, it records the question in `run.json` as `"pending"` and carries on with the default.
 
-## 4. A fix task from an earlier scan
+## 4. Learn how the repository checks itself
+
+Before anything is scanned or changed, read how the repository is built and tested: its README and contribution guide, agent instructions (`AGENTS.md`, `CLAUDE.md`), the Makefile or task runner's help, package scripts, pre-commit configuration, and the CI workflows that run on a pull request. Write `$OUT/checks.json`, one entry per command:
+
+```json
+[ { "command": "make lint-pins", "covers": ["Dockerfile", ".python-version"], "installed": true, "cost": "cheap", "ci": "pre-commit.yml" } ]
+```
+
+`covers` is the paths or file kinds it checks; `installed` whether its tools are on this machine now; `cost` is `cheap` (under a minute), `slow`, or `expensive` (an image build, a cluster or a service stack); `ci` the workflow that already runs it on a pull request, if one does. Read the files; never run a command to find out what it does. The scan, the fix and the verifier all use this file, and nobody rediscovers it.
+
+## 5. A fix task from an earlier scan
 
 When the task metadata names `"pq": {"approved": [...]}` and `/workspace/files/` holds that scan's `findings.json` and `areas.json`, do not scan again: copy both into `$OUT`, check them with `pq-review`'s `cards.mjs`, write `decisions.json` with the named areas `approved` and the rest `not_reviewed`, and go straight to `pq-fix`, which re-reads each finding at the current commit before changing anything.
 

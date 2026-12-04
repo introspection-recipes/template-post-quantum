@@ -9,6 +9,8 @@ The person decides which areas become pull requests. They approve an outcome, ne
 
 ## 1. Group the findings into areas
 
+**First, what is already in flight.** List the open pull requests and the files each one changes (`gh pr list --state open --json number,title,headRefName,files`). A finding whose places an open pull request already changes is not a new area: the card for its area says "Already proposed in #N", its `kind` is `human_task`, and `you_do` is reviewing that pull request. Never offer a change that would conflict with an open pull request.
+
 An area is one change: one pull request, one task for a person, or one thing to wait for. Group findings that the same change fixes, such as every listener reading one TLS setting, or a token's issuer and its verifiers. At most **eight** areas, ordered by their highest band:
 
 - Start from the top of the ranking and stop at eight. A finding with no area stays in `THREATS.md`.
@@ -35,7 +37,7 @@ Write `$OUT/areas.json`:
 ]
 ```
 
-`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing.
+`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing. `verify` says what will be checked after approval; nothing in it is run now.
 
 ## 2. Write the cards
 
