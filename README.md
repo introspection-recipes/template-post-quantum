@@ -106,15 +106,40 @@ introspection local --work-dir ~/src/post-quantum -- "Check this repository for 
 
 ## Deploy on the platform
 
-1. Create your own copy from this template, as in step 2 above, and push it to a repository of yours:
+Sign up, then connect GitHub to your organization, so the agent can read the repositories to check and open pull requests on them. In the dashboard, or:
+
+```bash
+introspection login
+introspection open --integrations github --wait
+```
+
+The GitHub App must reach every repository you want checked.
+
+### With the Operator
+
+Ask the Operator, in the dashboard chat or with `introspection operator`:
+
+> Create a new recipe from `template-post-quantum` and deploy it.
+
+Tell it which repositories to check. When the runtime is ready, start a chat on it: "Check my code for post-quantum risks".
+
+### With the CLI
+
+1. Create your own copy of this template, in one of three ways:
 
    ```bash
+   # A GitHub repository of yours, cloned here
+   gh repo create your-org/post-quantum --template introspection-recipes/template-post-quantum --private --clone
+
+   # Or a repository the platform hosts on your data plane, seeded from the template; then clone it
+   introspection repositories add post-quantum --provider introspection \
+     --template https://github.com/introspection-recipes/template-post-quantum
+
+   # Or a local copy, which you push to either
    introspection init post-quantum --template template-post-quantum
    ```
 
-   Push it to GitHub, or to a repository the platform hosts (`introspection repositories add <slug> --provider hosted`), which needs no GitHub integration.
-
-   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`. GitHub's **Use this template** works too.
+   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
    In `.introspection/post-quantum.yaml`, grant the repositories to check:
 
