@@ -1,6 +1,6 @@
 # The post-quantum check from the Operator
 
-**Status: proposed.** Nothing in `introspection-operator` calls this Recipe yet. This page is the contract that change would build on.
+**Status: in review.** `harden-scan` offers this check as an owner's option on introspection-operator's `claude/sharp-dirac-6m6fcw` branch (`skills/harden-scan/references/post-quantum.md`). Onboarding does not offer it yet. This page is the contract both sides build on.
 
 ## Two ways in
 
