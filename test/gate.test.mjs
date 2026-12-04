@@ -36,7 +36,7 @@ test("a subagent cannot commit, push, change a branch or use gh", () => {
   assert.match(bash(gate, "gh pr list"), /Only the lead uses gh/);
 });
 
-test("a subagent's write and edit tools reach only verification/ and its worktree", () => {
+test("a subagent's write and edit tools reach only the output folder's verification/ and worktrees/", () => {
   const gate = createGate({ lead: false });
   const write = (path, cwd = OUT) => gate.check("write", { path }, cwd);
   assert.equal(write(`${OUT}/verification/a1.json`), null);
@@ -52,7 +52,10 @@ test("a subagent's write and edit tools reach only verification/ and its worktre
 
 test("a subagent may check a commit out in a worktree and run the repository's checks", () => {
   const gate = createGate({ lead: false });
-  assert.equal(bash(gate, `git worktree add ${OUT}/worktrees/verify-a1 abc123`), null);
+  assert.equal(bash(gate, `git worktree add --detach ${OUT}/worktrees/verify-a1 abc123`), null);
+  // Without --detach git makes a branch named after the folder, or checks out the person's.
+  assert.match(bash(gate, `git worktree add ${OUT}/worktrees/verify-a1`), /Only the lead makes or changes branches/);
+  assert.match(bash(gate, `git worktree add ${OUT}/worktrees/verify-a1 feature`), /Only the lead makes or changes branches/);
   assert.equal(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git checkout abc123 && npm test`), null);
   assert.equal(bash(gate, "git log --oneline -5 && git diff HEAD~1 --stat"), null);
   assert.equal(bash(gate, `git worktree remove ${OUT}/worktrees/verify-a1`), null);
@@ -165,7 +168,11 @@ test("a checkout is changed only in a worktree under the output folder", () => {
   assert.equal(bash(gate, `cd "${WT}" && git add -A && git commit -m x`), null);
   assert.equal(bash(gate, `git -C ${WT} reset --hard HEAD~1`), null);
   assert.equal(bash(gate, `git -C ${HOME_OUT}/worktrees/a1 add -A`), null);
-  assert.equal(bash(gate, 'cd "$OUT/worktrees/a1" && git checkout -b pq/a1'), null);
+  assert.equal(bash(gate, `OUT=${OUT}; cd "$OUT/worktrees/a1" && git checkout -b pq/a1`), null);
+  assert.equal(bash(gate, `export OUT=${OUT}\nW=$OUT/worktrees\ngit -C $W/a1 add -A`), null);
+  // Each bash call is a new shell, so a variable the command does not set is no path.
+  assert.match(bash(gate, 'cd "$OUT/worktrees/a1"; git reset --hard'), /never in the person's checkout/);
+  assert.match(bash(gate, `cd /home/u/src/recipe-post-quantum/x/y/worktrees/z && git add -A`), /never in the person's checkout/);
   assert.equal(bash(gate, `pushd ${WT} && git add -A`), null);
   assert.equal(bash(gate, `cd ${WT}\ngit add -A`), null);
   assert.equal(bash(gate, "git status --short && git rev-parse HEAD && git fetch origin && git ls-remote origin 'refs/heads/pq/*'"), null);
@@ -185,7 +192,17 @@ test("what a worktree shares with the person's checkout is theirs", () => {
   assert.match(bash(gate, `cd ${WT} && git --work-tree=${CHECKOUT} checkout -- .`), /git --work-tree is refused/);
   assert.match(bash(gate, `cd ${WT} && git --git-dir ${CHECKOUT}/.git reset --hard`), /git --git-dir is refused/);
   assert.match(bash(gate, `cd ${WT} && git --namespace x push origin main`), /git --namespace is refused/);
-  assert.match(bash(gate, `cd ${WT} && GIT_WORK_TREE=${CHECKOUT} git checkout -- .`), /GIT_DIR, GIT_WORK_TREE or the like is refused/);
+  assert.match(bash(gate, `cd ${WT} && GIT_WORK_TREE=${CHECKOUT} git checkout -- .`), /GIT_DIR, GIT_WORK_TREE, GIT_CONFIG or the like is refused/);
+  assert.match(bash(gate, `git -C ${WT} branch -C pq/a1 main`), /changes main, which is the person's/);
+  assert.match(bash(gate, `git -C ${WT} fetch origin +pq/a1:main`), /would write main/);
+  assert.match(bash(gate, `git -C ${WT} pull origin main:main`), /would write main/);
+  assert.match(bash(gate, `git -C ${WT} tag -f v1`), /git tag -f and -d are refused/);
+  assert.match(bash(gate, `git -C ${WT} remote set-url origin https://example.test/o/r.git`), /git remote is refused beyond reading/);
+  assert.match(bash(gate, `git worktree add ${OUT}/worktrees/f feature`), /git worktree add needs --detach or a pq/);
+  assert.match(bash(gate, `git worktree add -B main ${OUT}/worktrees/f`), /git worktree add needs --detach or a pq/);
+  assert.equal(bash(gate, `git worktree add ${OUT}/worktrees/a1 pq/a1`), null);
+  assert.equal(bash(gate, `git -C ${WT} fetch origin main && git -C ${WT} fetch https://example.test/o/r.git pq/a1:pq/a1`), null);
+  assert.equal(bash(gate, `git remote -v && git remote get-url origin && git tag --list && git --version`), null);
   assert.match(bash(gate, `git worktree add -b pq/a1 ${CHECKOUT}/../scratch origin/main`), /git worktree add is refused/);
   assert.match(bash(gate, `git worktree remove ${CHECKOUT}-hotfix`), /git worktree remove is refused/);
   assert.equal(bash(gate, `git -C ${WT} branch -D pq/a1`), null);
@@ -278,7 +295,65 @@ test("a relative cd and a variable the command sets are followed to the worktree
   const gate = lead([card("a1")]);
   assert.equal(bash(gate, `cd ${OUT}/worktrees && (cd a1 && git add -A && git commit -qm x)`), null);
   assert.equal(bash(gate, `W=${OUT}/worktrees; git -C $W/a1 add -A && git -C $W/a1 commit -qm x`), null);
-  assert.equal(bash(gate, `git -C "$OUT/worktrees/a1" add -A`), null);
+  assert.equal(bash(gate, `OUT=${OUT}; git -C "$OUT/worktrees/a1" add -A`), null);
+  assert.match(bash(gate, `git -C $W/a1 reset --hard; W=${OUT}/worktrees`), /never in the person's checkout/);
   assert.match(bash(gate, `cd ${CHECKOUT} && (cd src && git add -A)`), /never in the person's checkout/);
   assert.match(bash(gate, `W=${CHECKOUT}; git -C $W reset --hard`), /never in the person's checkout/);
+});
+
+test("a command is read wherever it stands", () => {
+  const gate = lead();
+  for (const command of [
+    "if git push origin main; then echo ok; fi",
+    "if true; then :; elif git push origin main; then :; fi",
+    "while git push origin main; do sleep 1; done",
+    "until git push origin main; do sleep 1; done",
+    "/usr/bin/git push origin main",
+    "sudo -u me git push origin main",
+    "timeout -s KILL 60 git push origin main",
+    "find . -name x -exec git push origin main \\;",
+    "echo it\\'s; git push origin main; echo 'x'",
+    "# don't stop here\ngit push origin main\necho 'done'",
+    '"git" push origin main',
+    "\\git push origin main",
+    "git push \\\n  origin main",
+    "bash <<EOF\ngit push origin main\nEOF",
+  ]) {
+    assert.match(bash(gate, command), /A push names only/, command);
+  }
+  assert.match(bash(gate, "if gh pr merge 3; then :; fi"), /Nothing is merged/);
+  assert.match(bash(gate, "while ! gh auth logout; do :; done"), /gh auth logout is refused/);
+  assert.match(bash(gate, `if git commit -am x; then :; fi`), /never in the person's checkout/);
+  const helper = createGate({ lead: false });
+  assert.match(bash(helper, "if gh pr list; then :; fi"), /Only the lead uses gh/);
+  assert.match(bash(helper, `cd ${OUT}/worktrees/v && if git commit -m x; then :; fi`), /Only the lead commits/);
+  assert.match(bash(helper, `cd ${OUT}/worktrees/v && /usr/bin/git commit -m x`), /Only the lead commits/);
+  assert.equal(bash(gate, "command -v gh >/dev/null && which git && ls .git && cat .github/workflows/ci.yml"), null);
+});
+
+test("a push cannot be sent elsewhere through git's settings", () => {
+  const gate = lead([card("a1")]);
+  assert.match(bash(gate, "git -c remote.origin.push=refs/heads/pq/a1:refs/heads/main push origin pq/a1"), /git -c remote.origin.push is refused/);
+  assert.match(bash(gate, "git config remote.origin.push refs/heads/pq/a1:refs/heads/main"), /git config is refused/);
+  assert.match(bash(gate, "git config --add alias.x '!sh'"), /git config is refused/);
+  assert.match(bash(gate, "git config set user.name x"), /git config is refused/);
+  assert.match(bash(gate, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=pq/a1:main git push origin pq/a1"), /GIT_CONFIG or the like is refused/);
+  assert.equal(bash(gate, "git config --get remote.origin.url && git config user.name && git config --list"), null);
+  assert.equal(bash(gate, `cd ${WT} && git -c user.name=pq -c user.email=pq@example.test commit -m x`), null);
+});
+
+test("the directory is followed through popd, cd - and a subshell", () => {
+  const gate = lead();
+  for (const command of [
+    `pushd ${WT} >/dev/null; popd >/dev/null; git reset --hard`,
+    `(cd ${WT} && git status); git reset --hard`,
+    `cd ${WT}; cd -; git reset --hard`,
+    `cd ${WT}; cd; git reset --hard`,
+    `sh -c "cd ${WT} && git status"; git reset --hard`,
+  ]) {
+    assert.match(bash(gate, command), /never in the person's checkout/, command);
+  }
+  assert.equal(bash(gate, `pushd ${CHECKOUT}; popd; cd ${WT}; git reset --hard`, OUT), null);
+  assert.equal(bash(gate, `cd ${CHECKOUT}; (cd ${WT} && git add -A && git commit -m x)`), null);
+  assert.equal(bash(gate, `cd ${WT}; cd ${CHECKOUT}; cd -; git add -A`), null);
 });

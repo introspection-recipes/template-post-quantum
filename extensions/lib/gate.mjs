@@ -8,17 +8,19 @@
 //   3. A checkout is changed only in a worktree under the output folder's
 //      `worktrees/` directory, never where the person is working.
 //
-// It reads commands by name, where a command starts. One hidden in a script,
-// `eval`, a quoted `sh -c`, an alias or a variable is not seen: the boundary
-// that cannot be talked around is the access the session holds (the runtime's
-// grant, or the person's own login).
+// It reads commands by name: `git` or `gh` as a word anywhere in the command,
+// outside quoted text. One hidden in a script, an alias, a variable or a
+// spelling the shell rejoins (`g""it`) is not seen: the boundary that cannot
+// be talked around is the access the session holds (the runtime's grant, or
+// the person's own login).
 //
 // Pure: no Pi imports, so it is tested directly.
 
 // Where pq-connect puts the output folder: `outputs/pq/` on the platform and
 // beside a local checkout, `~/.introspection/post-quantum/<name>/<time>/` for a
-// local run started inside one, or `$OUT` as the skills write it.
-const OUT_DIR = String.raw`(?:(?:^|/)outputs/pq|post-quantum/[^/]+/[^/]+|\$\{?OUT\}?)`;
+// local run started inside one. A variable the command does not set itself is
+// no path: each bash call is a new shell.
+const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.introspection/post-quantum/[^/]+/[^/]+)`;
 const WORKTREE = new RegExp(`${OUT_DIR}/worktrees/`);
 const VERIFICATION = new RegExp(`${OUT_DIR}/verification/`);
 
@@ -26,7 +28,10 @@ const TREE_CHANGING = new Set([
   "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
   "rebase", "reset", "restore", "revert", "rm", "switch",
 ]);
-const GIT_OPTIONS = new Set(["--no-pager", "-P", "--no-optional-locks"]);
+const GIT_OPTIONS = new Set(["--no-pager", "-P", "--no-optional-locks", "--version", "--help"]);
+// The settings `git -c` may carry: who commits, and how output looks. Any
+// other can redirect a push or run a command.
+const GIT_SETTINGS = /^(user\.(name|email)|commit\.gpgsign|tag\.gpgsign|init\.defaultbranch|advice\.\w+|color\.\w+|core\.(pager|quotepath))=/i;
 const PUSH_OPTIONS = /^(-u|--set-upstream|-q|--quiet|-v|--verbose|--porcelain|--progress|--no-progress|--force-with-lease(=.*)?)$/;
 const GH_READS = {
   pr: new Set(["list", "view", "diff", "checks", "status"]),
@@ -39,23 +44,27 @@ const GH_READS = {
 // A method, a field or an input makes `gh api` a write, attached forms
 // (-XPOST) included.
 const GH_API_WRITE = /^(-X|-f|-F|--method|--field|--raw-field|--input)/;
-// Git reads its directories from these too, so they are refused like the options.
-const GIT_ENV = /\bGIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE)=/;
+// Git reads its directories and its settings from these too, so they are
+// refused like the options.
+const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG\w*)=/;
+// A refspec that names where it lands: `main:main`, `+pq/a1:main`. A URL
+// (`https://…`, `git@host:path`) is not one.
+const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 
-// A command starts a line or follows `;`, `&`, `|`, `(`, `{`, `!`, a
-// backtick, `then`, `do` or `else`, after any variable assignments and
-// wrappers such as `timeout 60` or `xargs`.
-const START = String.raw`(?:^|[;&|\n({!\x60]|\bthen\b|\bdo\b|\belse\b)\s*(?:(?:[A-Za-z_]\w*=\S*|sudo|command|exec|time|nice|nohup|env|timeout\s+\S+|xargs(?:\s+[^\s;&|]+)*?)\s+)*`;
 // A string handed to a shell to run: `sh -c '…'`, `bash -lc "…"`, `eval "…"`.
 const SHELL_STRING = /(?:\b(?:ba|z|da)?sh(?:\s+-\w+)*\s+-\w*c|\beval)\s+$/;
+const SHELL_HEREDOC = /\b(?:ba|z|da)?sh\b[^\n;&|]*$/;
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
 const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)])*)`;
-const GIT = new RegExp(`${START}git(?=\\s)${TAIL}`, "g");
-const GH = new RegExp(`${START}gh(?=\\s)${TAIL}`, "g");
-const CD = new RegExp(`(?:^|[;&|\\n(])\\s*(?:cd|pushd)\\s+(${WORD})`, "g");
-const ASSIGN = /(?:^|[;&|\n(]\s*)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)/g;
+// `git` or `gh` as a word, wherever it stands: after `if`, a wrapper, a path.
+const GIT = new RegExp(String.raw`(?<![\w.-])git(?=\s)${TAIL}`, "g");
+const GH = new RegExp(String.raw`(?<![\w.-])gh(?=\s)${TAIL}`, "g");
+const MOVES = new RegExp(String.raw`\(|\)|(?<![\w.-])(cd|pushd|popd)(?=[\s;&|)]|$)(?:[ \t]+(${WORD}))?`, "g");
+const ASSIGN = /(?<![\w$-])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|)]*)/g;
 // Stands in for a space or a separator inside quoted text.
 const FILL = "\u0001";
+// A directory the gate cannot tell, which is never a worktree.
+const UNKNOWN = "?";
 const ONLY_LEAD_BRANCHES = "Only the lead makes or changes branches. Check a commit out detached, and put what you would change in your report.";
 
 // cards.mjs names a card `NN-<area id>-<slug>.md`, and pq-fix's branch for
@@ -97,47 +106,97 @@ function unquote(word) {
   return word.replace(/^["']|["']$/g, "").replaceAll(FILL, " ");
 }
 
-// A heredoc's body is text, not commands, unless the shell expands it.
+// A heredoc's body is text, not commands, unless the shell expands it or it is
+// fed to a shell.
 function withoutHeredocs(command) {
-  return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body) =>
-    !quote && /\$\(|`/.test(body) ? whole : `<<${word}${rest}`,
-  );
-}
-
-// Quoted text is one word, not commands: a commit message or a search pattern
-// that mentions git starts nothing. A string the shell expands a command in is
-// left as it is, and one handed to a shell to run is opened, so those commands
-// are read.
-function withQuotedAsWords(command) {
-  return command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, (quoted, at) => {
-    if (SHELL_STRING.test(command.slice(0, at))) return `(${quoted.slice(1, -1)})`;
-    if (quoted[0] === '"' && /\$\(|`/.test(quoted)) return quoted;
-    return quoted.replace(/[\s;&|(){!`]/g, FILL);
+  return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body, at) => {
+    const expands = !quote && /\$\(|`/.test(body);
+    const runs = SHELL_HEREDOC.test(command.slice(0, at));
+    return expands || runs ? `\n${body}\n` : `<<${word}${rest}`;
   });
 }
 
-// Variables the command sets itself, such as `W=/out/worktrees; git -C $W/a1 …`.
-function assignments(command) {
-  const vars = {};
-  for (const m of command.matchAll(ASSIGN)) vars[m[1]] = unquote(m[2]);
-  return vars;
+// The command with what is not a command taken out of the way: a comment is
+// dropped, and quoted text becomes one word, so a commit message or a search
+// pattern that mentions git starts nothing. A string the shell expands a
+// command in is left as it is, and one handed to a shell to run is opened, so
+// those commands are read.
+function prepare(raw) {
+  const command = withoutHeredocs(raw);
+  let out = "";
+  let i = 0;
+  while (i < command.length) {
+    const ch = command[i];
+    if (ch === "\\") {
+      out += command[i + 1] === "\n" ? " " : command.slice(i, i + 2);
+      i += 2;
+    } else if (ch === "#" && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
+      const end = command.indexOf("\n", i);
+      i = end === -1 ? command.length : end;
+    } else if (ch === "'" || ch === '"') {
+      let end = i + 1;
+      while (end < command.length && command[end] !== ch) end += ch === '"' && command[end] === "\\" ? 2 : 1;
+      if (end >= command.length) {
+        // No closing quote: the shell would refuse the command, so read the rest as it stands.
+        out += command.slice(i + 1);
+        break;
+      }
+      const inner = command.slice(i + 1, end);
+      if (SHELL_STRING.test(out)) out += `(${inner})`;
+      else if (ch === '"' && /\$\(|`/.test(inner)) out += `"${inner}"`;
+      else if (/^[\w./-]+$/.test(inner)) out += inner;
+      else out += ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
+      i = end + 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
 }
 
 function expand(word, vars) {
   return word.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => (name in vars ? vars[name] : whole));
 }
 
-function join(dir, target) {
-  return /^[/~$]/.test(target) ? target : `${String(dir ?? "").replace(/\/+$/, "")}/${target}`;
+// Variables the command has set before `end`, such as
+// `W=/out/worktrees; git -C $W/a1 …`.
+function assignments(command, end) {
+  const vars = {};
+  for (const m of command.slice(0, end).matchAll(ASSIGN)) vars[m[1]] = expand(unquote(m[2]), vars);
+  return vars;
 }
 
-// The directory a command at `index` runs in: each `cd` or `pushd` before it,
-// a relative one taken from the directory before.
+function join(dir, target) {
+  return /^[/~$?]/.test(target) ? target : `${String(dir ?? "").replace(/\/+$/, "")}/${target}`;
+}
+
+// The directory a command at `index` runs in: each `cd`, `pushd` and `popd`
+// before it, a relative one taken from the directory before, and one inside
+// `( … )` ending with it.
 function directoryAt(command, index, cwd, vars) {
   let dir = cwd ?? "";
-  for (const m of command.matchAll(CD)) {
+  let previous = dir;
+  const pushed = [];
+  const subshells = [];
+  for (const m of command.matchAll(MOVES)) {
     if (m.index >= index) break;
-    dir = join(dir, expand(unquote(m[1]), vars));
+    if (m[0] === "(") {
+      subshells.push([dir, previous, pushed.length]);
+    } else if (m[0] === ")") {
+      const before = subshells.pop();
+      if (before) {
+        [dir, previous] = before;
+        pushed.length = Math.min(pushed.length, before[2]);
+      }
+    } else if (m[1] === "popd") {
+      [dir, previous] = [pushed.pop() ?? UNKNOWN, dir];
+    } else {
+      const target = m[2] === undefined ? null : expand(unquote(m[2]), vars);
+      if (m[1] === "pushd") pushed.push(dir);
+      if (target === "-") [dir, previous] = [previous, dir];
+      else [dir, previous] = [target === null ? UNKNOWN : join(dir, target), dir];
+    }
   }
   return dir;
 }
@@ -176,11 +235,18 @@ function parseGit(all, dir, vars) {
   let i = 0;
   for (; i < all.length; i++) {
     const word = all[i];
-    if (word === "-C") dir = join(dir, expand(all[++i] ?? "", vars));
-    else if (word === "-c") i++;
-    else if (GIT_OPTIONS.has(word)) continue;
-    else if (word.startsWith("-")) return { refused: `git ${word.split("=")[0]} is refused before the command. Name the directory with cd or -C.` };
-    else break;
+    if (word === "-C") {
+      dir = join(dir, expand(all[++i] ?? "", vars));
+    } else if (word === "-c") {
+      const setting = all[++i] ?? "";
+      if (!GIT_SETTINGS.test(setting)) return { refused: `git -c ${setting.split("=")[0]} is refused: only user.name, user.email and how output looks may be set there.` };
+    } else if (GIT_OPTIONS.has(word)) {
+      continue;
+    } else if (word.startsWith("-")) {
+      return { refused: `git ${word.split("=")[0]} is refused before the command. Name the directory with cd or -C.` };
+    } else {
+      break;
+    }
   }
   return { dir, verb: all[i] ?? "", rest: all.slice(i + 1) };
 }
@@ -192,6 +258,10 @@ function optionValue(rest, long, short) {
     if (rest[i].startsWith(`${long}=`)) return rest[i].slice(long.length + 1);
   }
   return null;
+}
+
+function isPq(name) {
+  return /^pq\//.test(name ?? "");
 }
 
 export function createGate({ lead, taskApproved = [] } = {}) {
@@ -232,39 +302,78 @@ export function createGate({ lead, taskApproved = [] } = {}) {
   function checkBranch(rest) {
     const flags = rest.filter((w) => w.startsWith("-"));
     const names = rest.filter((w) => !w.startsWith("-"));
-    const removes = flags.some((f) => /^(-[dDmM]|--delete|--move)$/.test(f));
+    // Deleting, renaming and copying name every branch they touch.
+    const rewrites = flags.some((f) => /^(-[dDmMcC]|--delete|--move|--copy)$/.test(f));
     const forces = flags.some((f) => /^(-f|--force)$/.test(f));
     // A name with no option that lists makes a branch.
     const makes = names.length > 0 && !flags.some((f) => /^(-l|-a|-r|--list|--all|--remotes|--contains|--no-contains|--merged|--no-merged|--points-at)/.test(f));
-    if (!lead && (removes || forces || makes)) return ONLY_LEAD_BRANCHES;
-    if (!removes && !forces) return null;
+    if (!lead && (rewrites || forces || makes)) return ONLY_LEAD_BRANCHES;
+    if (!rewrites && !forces) return null;
     // Forcing a branch names it first and where it goes second.
-    const other = (removes ? names : names.slice(0, 1)).find((name) => !/^pq\//.test(name));
+    const other = (rewrites ? names : names.slice(0, 1)).find((name) => !isPq(name));
     return other ? `git branch changes ${other}, which is the person's. Only pq/ branches are yours to change.` : null;
   }
 
   function checkWorktree(rest, dir, vars) {
     const [action, ...args] = rest;
     if (!["add", "remove", "move"].includes(action)) return null;
-    if (!lead && args.some((w) => /^(-b|-B|--orphan)$/.test(w))) return ONLY_LEAD_BRANCHES;
     const paths = [];
+    let branch = null;
     for (let i = 0; i < args.length; i++) {
-      if (/^(-b|-B|--reason)$/.test(args[i])) i++;
-      else if (!args[i].startsWith("-")) paths.push(join(dir, expand(args[i], vars)));
+      if (/^(-b|-B)$/.test(args[i])) branch = args[++i] ?? "";
+      else if (args[i] === "--reason") i++;
+      else if (!args[i].startsWith("-")) paths.push(args[i]);
     }
     // `add` takes the path first, then what to check out there.
-    const targets = action === "add" ? paths.slice(0, 1) : paths;
-    return targets.length > 0 && targets.every((path) => under(WORKTREE, path))
-      ? null
-      : `git worktree ${action} is refused outside the output folder's worktrees/ directory.`;
+    const targets = (action === "add" ? paths.slice(0, 1) : paths).map((path) => join(dir, expand(path, vars)));
+    if (targets.length === 0 || !targets.every((path) => under(WORKTREE, path))) {
+      return `git worktree ${action} is refused outside the output folder's worktrees/ directory.`;
+    }
+    if (action !== "add") return null;
+    const detached = args.some((w) => /^(-d|--detach)$/.test(w));
+    if (!lead) return detached && branch === null ? null : ONLY_LEAD_BRANCHES;
+    // A worktree on another branch would move that branch with every commit.
+    if (detached || (branch === null ? isPq(paths[1]) : isPq(branch))) return null;
+    return "git worktree add needs --detach or a pq/<area id> branch (-b pq/<area id>): a worktree on any other branch would move a branch that is the person's.";
+  }
+
+  function checkConfig(rest) {
+    const flags = rest.filter((w) => w.startsWith("-"));
+    const names = rest.filter((w) => !w.startsWith("-"));
+    const reads = /^(get|list|get-all|get-regexp|get-urlmatch|get-color|get-colorbool)$/.test(names[0] ?? "")
+      || flags.some((f) => /^(--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|--show-origin|--show-scope)$/.test(f));
+    const writes = /^(set|unset|rename-section|remove-section|edit)$/.test(names[0] ?? "")
+      || flags.some((f) => /^(--add|--unset|--unset-all|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(f))
+      || (!reads && names.length >= 2);
+    return writes
+      ? "git config is refused: the configuration is shared with the person's checkout. Pass who commits as git -c user.name=… -c user.email=… commit."
+      : null;
+  }
+
+  // A fetch or a pull that names where a branch lands writes that branch.
+  function writesBranch(rest) {
+    for (const word of rest) {
+      const m = REFSPEC_WITH_DESTINATION.exec(word);
+      if (m && !isPq(m[1]) && !m[1].startsWith("refs/remotes/")) return m[1];
+    }
+    return null;
   }
 
   function checkGit(verb, rest, dir, vars) {
     if (verb === "push") return checkPush(rest);
     if (verb === "stash" && !/^(list|show)$/.test(rest[0] ?? "")) return "git stash is refused: the stash is shared with the person's checkout. To run the unchanged code, add a second worktree at the base commit under worktrees/.";
     if (verb === "update-ref") return "git update-ref is refused: branches other than your pq/ ones are the person's.";
+    if (verb === "config") return checkConfig(rest);
+    if (verb === "remote" && /^(add|set-url|remove|rm|rename|set-head|set-branches)$/.test(rest.find((w) => !w.startsWith("-")) ?? "")) {
+      return "git remote is refused beyond reading: the remotes are shared with the person's checkout.";
+    }
+    if (verb === "tag" && rest.some((w) => /^(-f|--force|-d|--delete)$/.test(w))) return "git tag -f and -d are refused: tags are shared with the person's checkout.";
     if (verb === "branch") return checkBranch(rest);
     if (verb === "worktree") return checkWorktree(rest, dir, vars);
+    if (verb === "fetch" || verb === "pull") {
+      const written = writesBranch(rest);
+      if (written) return `git ${verb} would write ${written}, which is the person's. Fetch without a destination.`;
+    }
     if (!TREE_CHANGING.has(verb)) return null;
     if (!lead && verb === "commit") return "Only the lead commits. Put what you would change in your report.";
     if (!under(WORKTREE, dir)) {
@@ -276,14 +385,15 @@ export function createGate({ lead, taskApproved = [] } = {}) {
     if (verb === "checkout" || verb === "switch") {
       // -B and -C move a branch that exists, and branches are shared with the person's checkout.
       const moved = optionValue(rest, "--force-create", verb === "checkout" ? "-B" : "-C");
-      if (moved !== null && !/^pq\//.test(moved)) return `git ${verb} would move ${moved || "a branch"}, which is the person's. Only pq/ branches are yours to change.`;
+      if (moved !== null && !isPq(moved)) return `git ${verb} would move ${moved || "a branch"}, which is the person's. Only pq/ branches are yours to change.`;
     }
     return null;
   }
 
   function checkGh(all) {
-    if (!lead) return "Only the lead uses gh. Put what you found in your report.";
     const [group, ...rest] = all;
+    if (group === undefined) return null;
+    if (!lead) return "Only the lead uses gh. Put what you found in your report.";
     if (group === "api") {
       return rest.some((word) => GH_API_WRITE.test(word))
         ? "gh api with a method, a field or an input is refused: it can write. Read with gh pr list or gh pr view --json, and open a pull request with gh pr create."
@@ -306,11 +416,11 @@ export function createGate({ lead, taskApproved = [] } = {}) {
   }
 
   function checkBash(raw, cwd) {
-    const command = withQuotedAsWords(withoutHeredocs(raw));
-    if (GIT_ENV.test(command)) return "Setting GIT_DIR, GIT_WORK_TREE or the like is refused. Name the directory with cd or -C.";
-    const vars = assignments(command);
+    const command = prepare(raw);
+    if (GIT_ENV.test(command)) return "Setting GIT_DIR, GIT_WORK_TREE, GIT_CONFIG or the like is refused. Name the directory with cd or -C.";
     for (const m of command.matchAll(GIT)) {
-      const here = directoryAt(command, m.index + m[0].length - m[1].length, cwd, vars);
+      const vars = assignments(command, m.index);
+      const here = directoryAt(command, m.index, cwd, vars);
       const local = { ...vars, PWD: here };
       const parsed = parseGit(words(m[1]), here, local);
       const reason = parsed.refused ?? checkGit(parsed.verb, parsed.rest, parsed.dir, local);
@@ -353,7 +463,7 @@ export function createGate({ lead, taskApproved = [] } = {}) {
       if (!lead && (toolName === "write" || toolName === "edit")) {
         const file = join(cwd, String(input?.path ?? input?.file_path ?? ""));
         if (!under(VERIFICATION, file) && !under(WORKTREE, file)) {
-          return "A subagent's write and edit tools reach only the output folder's verification/ directory and its own worktree.";
+          return "A subagent's write and edit tools reach only the output folder's verification/ and worktrees/ directories.";
         }
       }
       return null;

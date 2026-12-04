@@ -19,7 +19,8 @@ flowchart TD
     fix -- "already met" --> met(["The evidence is written.<br/>Nothing is changed"])
     fix --> verify[["VERIFIER<br/>tries to break the change<br/>reports, never commits"]]
     verify -- "fails, at most twice" --> fix
-    verify -- passes --> gate{"GATE<br/>Did the review record<br/>an approval for this area?"}
+    verify -- "still fails" --> failed(["Recorded with its evidence.<br/>Nothing is opened"])
+    verify -- passes --> gate{"GATE<br/>Is this area approved, by the review<br/>or by the task that started the run?"}
     gate -- yes --> pr(["Pull request opened on pq/area.<br/>A person merges"])
     gate -- no --> refused(["Refused"])
 ```
@@ -36,11 +37,11 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 
 Three rules are held by `extensions/gate.mjs`, which refuses the tool call, as well as by the instructions:
 
-- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused. Its `write` and `edit` tools reach only `verification/` and its own worktree; what the verifier runs in its shell is not confined to them.
+- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and so is a branch it would make. Its `write` and `edit` tools reach only the output folder's `verification/` and `worktrees/` directories; what the verifier runs in its shell is not confined to them.
 - **Nothing is published without the person's approval.** A push names only `pq/<area>` branches, and it and `gh pr create --head pq/<area>` run only after the review step returned an approval for that area's card. A report-only run has no approvals, so it publishes nothing. The only thing written to the Git host is that pull request: a merge, a plain forced push, a push to any other branch, and every other `gh` write are refused.
-- **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory. What a worktree shares with the checkout stays the person's: `git stash` is refused, and a branch is deleted, renamed or moved only when its name starts with `pq/`.
+- **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory. What a worktree shares with the checkout is the person's, and the plain ways to change it are refused: `git stash`, a write to the configuration or the remotes, a worktree on a branch that is not `pq/`, and deleting, renaming, copying over or moving a branch whose name does not start with `pq/`. The lead's own `write` and `edit` tools are not gated.
 
-The gate reads commands by name, so a command hidden in a script is not seen. The access a session holds is the boundary that cannot be talked around: the runtime's GitHub grant on the platform, or the person's own login in a local run.
+The gate reads `git` and `gh` by name, wherever they stand in a command outside quoted text, so a command hidden in a script, an alias or a variable is not seen, and not every way to move a branch is refused. The access a session holds is the boundary that cannot be talked around: the runtime's GitHub grant on the platform, or the person's own login in a local run.
 
 A subagent's run ends when it replies. Only the lead's turns are continued until the summary is written.
 
