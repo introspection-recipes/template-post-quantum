@@ -30,7 +30,8 @@
       "./prompts/*.md"
     ],
     "extensions": [
-      "./extensions/continue-until.mjs"
+      "./extensions/continue-until.mjs",
+      "./extensions/gate.mjs"
     ]
   }
 }
