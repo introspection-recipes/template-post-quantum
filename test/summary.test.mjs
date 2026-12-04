@@ -24,10 +24,11 @@ test("counts by band and reports each area's decision and outcome", () => {
     "run.json": run,
     "findings.json": findings,
     "areas.json": [area({ findings: ["F-002", "F-001"] })],
-    "decisions.json": { A1: { decision: "approved", outcome: "pr_open", pull_request: "https://github.com/acme/api/pull/7", verifier: "pass" } },
+    "decisions.json": { independent_review: true, A1: { decision: "approved", outcome: "pr_open", pull_request: "https://github.com/acme/api/pull/7", verifier: "pass" } },
   });
   const summary = summarize(dir);
   assert.deepEqual(summary.counts, { high: 0, medium: 1, low: 1, info: 1, unverified: 1 });
+  assert.equal(summary.independent_review, true);
   assert.deepEqual(summary.areas, [
     { id: "A1", title: area().title, band: "medium", kind: "pull_request", findings: 2, decision: "approved", outcome: "pr_open", pull_request: "https://github.com/acme/api/pull/7", verifier: "pass" },
   ]);
@@ -42,12 +43,44 @@ test("an undecided area is pending, and an incomplete run carries its reason", (
   });
   const summary = summarize(dir);
   assert.equal(summary.areas[0].decision, "pending");
+  assert.equal(summary.independent_review, null);
   assert.equal(summary.reason, "dependency registry unreachable");
 });
 
 test("refuses an unknown decision or outcome", () => {
   const dir = outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { A1: { decision: "merged" } } });
   assert.throws(() => summarize(dir), /decision: merged/);
+  const outcome = outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { A1: { decision: "approved", outcome: "pr_merged" } } });
+  assert.throws(() => summarize(outcome), /outcome: pr_merged/);
+  const verifier = outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { A1: { decision: "approved", verifier: "ok" } } });
+  assert.throws(() => summarize(verifier), /verifier: ok/);
+  const review = outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { independent_review: "yes" } });
+  assert.throws(() => summarize(review), /independent_review: yes/);
+});
+
+test("a pull request left a draft after two failed reviews, and one opened ready without a review", () => {
+  const dir = outDir({
+    "run.json": run,
+    "findings.json": [finding(), finding({ id: "F-002" })],
+    "areas.json": [area({ findings: ["F-001"] }), area({ id: "A2", findings: ["F-002"] })],
+    "decisions.json": {
+      independent_review: true,
+      A1: { decision: "approved", outcome: "pr_draft", pull_request: "https://github.com/acme/api/pull/8", verifier: "fail" },
+      A2: { decision: "approved", outcome: "pr_draft", pull_request: "https://github.com/acme/api/pull/9", verifier: "self_review" },
+    },
+  });
+  const [a1, a2] = summarize(dir).areas;
+  assert.deepEqual([a1.outcome, a1.verifier, a1.pull_request], ["pr_draft", "fail", "https://github.com/acme/api/pull/8"]);
+  assert.deepEqual([a2.outcome, a2.verifier], ["pr_draft", "self_review"]);
+  const ready = outDir({
+    "run.json": run,
+    "findings.json": [finding()],
+    "areas.json": [area()],
+    "decisions.json": { independent_review: false, A1: { decision: "approved", outcome: "pr_open", pull_request: "https://github.com/acme/api/pull/7", verifier: "skipped" } },
+  });
+  const summary = summarize(ready);
+  assert.equal(summary.independent_review, false);
+  assert.deepEqual([summary.areas[0].outcome, summary.areas[0].verifier], ["pr_open", "skipped"]);
 });
 
 test("summarizes a run that stopped before its scan", () => {
