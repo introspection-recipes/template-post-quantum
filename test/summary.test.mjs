@@ -176,7 +176,17 @@ test("an interrupted review is recorded without a reply, and is not compared wit
 });
 
 // A verifier's reply, as the lead writes it to verification/.
-const problem = (severity, over = {}) => ({ place: "src/x.ts:4", problem: "Still classical", fix: "Use the switch", severity, ...over });
+// A problem in the code-review skill's shape, and in the earlier one with a single `problem`.
+const problem = (severity, over = {}) => ({
+  place: "src/x.ts:4",
+  severity,
+  scenario: "A client calls the old handshake",
+  expected: "It goes through the switch",
+  actual: "It stays classical",
+  fix: "Use the switch",
+  ...over,
+});
+const legacy = (severity) => ({ place: "src/x.ts:4", problem: "Still classical", fix: "Use the switch", severity });
 const reply = (verdict, problems) => ({ area: "A1", commit: "b".repeat(40), verdict, checks: [{ command: "npm test", passed: true, log: "verify-a1.logs/test.log" }], problems });
 
 test("counts the blocking and minor problems the last review left, and how many reviews ran", () => {
@@ -208,12 +218,25 @@ test("counts the blocking and minor problems the last review left, and how many 
   assert.ok(!JSON.stringify(fixed).includes("src/x.ts"));
 });
 
+test("reads the code-review reply and the earlier shape, and refuses a problem that says neither", () => {
+  const decide = (files) =>
+    outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { independent_review: true, A1: { decision: "approved", outcome: "pr_draft", verifier: "fail", ci: "pass", reason: "review_failed" } }, ...files });
+  const shared = { ...reply("fail", [problem("blocking"), legacy("minor")]), summary: "Adds the switch; one call site bypasses it.", not_verified: ["The image build, left to CI"] };
+  assert.deepEqual(summarize(decide({ "verification/A1.json": shared })).areas[0].problems, { blocking: 1, minor: 1 });
+  const { actual: _, ...partial } = problem("blocking");
+  assert.throws(() => summarize(decide({ "verification/A1.json": reply("fail", [partial]) })), /needs place, fix, and scenario, expected and actual \(or problem\)/);
+  const { fix: __, ...unfixed } = legacy("blocking");
+  assert.throws(() => summarize(decide({ "verification/A1.json": reply("fail", [unfixed]) })), /needs place, fix/);
+  assert.throws(() => summarize(decide({ "verification/A1.json": { ...shared, not_verified: "CI" } })), /not_verified: "CI"/);
+  assert.throws(() => summarize(decide({ "verification/A1.json": { ...shared, summary: 3 } })), /summary: 3/);
+});
+
 test("refuses a problem without a severity, a verdict that does not follow from the problems, and a verifier that disagrees with the last review", () => {
   const decide = (verifier, files) =>
     outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { independent_review: true, A1: { decision: "approved", ...(verifier === "pass" ? { outcome: "pr_open" } : { outcome: "pr_draft", reason: "review_failed" }), verifier, ci: "pass" } }, ...files });
   assert.throws(() => summarize(decide("fail", { "verification/A1.json": reply("fail", [problem(undefined)]) })), /problems\[0\]\.severity: undefined/);
   assert.throws(() => summarize(decide("fail", { "verification/A1.json": reply("fail", [problem("high")]) })), /severity: high/);
-  assert.throws(() => summarize(decide("fail", { "verification/A1.json": reply("fail", ["src/x.ts:4: still classical"]) })), /needs place, problem and fix/);
+  assert.throws(() => summarize(decide("fail", { "verification/A1.json": reply("fail", ["src/x.ts:4: still classical"]) })), /needs place, fix, and scenario/);
   // Fail only when a blocking problem stands.
   assert.throws(() => summarize(decide("fail", { "verification/A1.json": reply("fail", [problem("minor")]) })), /verdict: fail, with 0 blocking/);
   assert.throws(() => summarize(decide("pass", { "verification/A1.json": reply("pass", [problem("blocking")]) })), /verdict: pass, with 1 blocking/);

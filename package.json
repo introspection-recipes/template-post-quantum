@@ -17,6 +17,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "peerDependencies": {
+    "@introspection-ai/recipe-code-review": ">=0.1.0",
     "@introspection-ai/recipes": "*"
   },
   "pi": {

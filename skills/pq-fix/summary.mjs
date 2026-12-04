@@ -117,11 +117,18 @@ function reviewsOf(outDir, id, verifier) {
   const reply = read(outDir, file);
   if (!["pass", "fail"].includes(reply.verdict)) throw new Error(`${file}.verdict: ${reply.verdict}`);
   if (!Array.isArray(reply.problems)) throw new Error(`${file}.problems: ${JSON.stringify(reply.problems)}`);
+  // The code-review skill's reply adds a summary and what it could not verify.
+  if (reply.summary !== undefined && typeof reply.summary !== "string") throw new Error(`${file}.summary: ${JSON.stringify(reply.summary)}`);
+  if (reply.not_verified !== undefined && !(Array.isArray(reply.not_verified) && reply.not_verified.every((s) => typeof s === "string"))) {
+    throw new Error(`${file}.not_verified: ${JSON.stringify(reply.not_verified)}`);
+  }
   const problems = { blocking: 0, minor: 0 };
   reply.problems.forEach((p, i) => {
-    const fields = ["place", "problem", "fix"];
-    if (p === null || typeof p !== "object" || !fields.every((f) => typeof p[f] === "string")) {
-      throw new Error(`${file}.problems[${i}]: needs place, problem and fix`);
+    // A problem says what is wrong either as the code-review skill's scenario,
+    // expected and actual, or, in the earlier shape, as one problem.
+    const strings = (fields) => fields.every((f) => typeof p[f] === "string");
+    if (p === null || typeof p !== "object" || !strings(["place", "fix"]) || !(strings(["scenario", "expected", "actual"]) || strings(["problem"]))) {
+      throw new Error(`${file}.problems[${i}]: needs place, fix, and scenario, expected and actual (or problem)`);
     }
     if (!SEVERITIES.includes(p.severity)) throw new Error(`${file}.problems[${i}].severity: ${p.severity}`);
     problems[p.severity] += 1;

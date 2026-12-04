@@ -73,7 +73,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `SYSTEM.md` | Trust, scope and the in-boundary rules |
 | `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the two subagents |
 | `agents/pqc-reader.yaml` | Reads one area and replies with its notes; it cannot change anything |
-| `agents/pqc-verifier.yaml` | Reviews a draft pull request it did not write, on a different model family, in its own worktree, and tries to show it fails |
+| `agents/pqc-verifier.yaml` | Reviews a draft pull request it did not write, on a different model family, in its own worktree, and tries to show it fails; derives from the `code-reviewer` agent of `@introspection-ai/recipe-code-review` and adds the post-quantum checks |
 | `skills/pq-connect` | Find or connect the code; set up the output where git never tracks it |
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
 | `skills/pq-review` | Grouping into at most eight areas, `cards.mjs`, which checks them and writes the cards, and the question on an independent review |
@@ -185,7 +185,7 @@ introspection bindings endpoints create --kind llm --name anthropic \
   --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
 ```
 
-Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. Set it to a model your endpoint serves, of another family where it serves one, or answer **No, I have my own review process** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
+Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) derives from the `code-reviewer` agent of [`@introspection-ai/recipe-code-review`](https://www.npmjs.com/package/@introspection-ai/recipe-code-review), a peer dependency the platform provides beside Recipes. Its review method comes from that companion's `code-review` skill: read-only, in its own worktree, with checks sized to the change, a severity on each problem, a scoped second review and a JSON verdict. The file adds only the model and the post-quantum checks. It runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. To change it, set `ai.model` in `agents/pqc-verifier.yaml`, the derived agent, to a model your endpoint serves, of another family where it serves one, and keep `thinking_level: medium` beside it: setting `ai` replaces the base's whole `ai` block. Or answer **No, I have my own review process** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
 
 ## Develop
 

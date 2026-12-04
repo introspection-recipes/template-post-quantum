@@ -23,6 +23,7 @@ skills:
   - pq-review
   - pq-fix
   - pq-targets
+  - code-review-lead
 # The footer shows this phase's steps; pq-targets is the reference they share, not a step.
 phases:
   - name: post-quantum
