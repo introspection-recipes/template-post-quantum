@@ -1,6 +1,6 @@
 # Post-quantum check
 
-A Recipe that checks a codebase for public-key cryptography a quantum computer breaks (RSA, ECDSA, ECDH, EdDSA, X25519, Diffie-Hellman, DSA), shows the person the areas most worth improving, and opens a verified pull request for each area they approve. It is built to run where the customer's code already is: on their own machine, or on a data plane in their own cloud, so the code never leaves their boundary.
+A Recipe that checks a codebase for public-key cryptography a quantum computer breaks (RSA, ECDSA, ECDH, EdDSA, X25519, Diffie-Hellman, DSA), shows the person the areas most worth improving, and opens a verified pull request for each area they approve. It is built to run where the customer's code already is: on their own machine, or on a data plane in their own cloud. With their own model endpoint as well, the code never leaves their boundary.
 
 ## What the person sees
 
@@ -59,7 +59,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
-| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record, and from `pq.approved` in the task's metadata; the decisions are in `lib/gate.mjs` |
+| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record; the decisions are in `lib/gate.mjs` |
 
 The scripts are plain Node.js with no dependencies, so the output files are checked by code rather than by the model: at most eight areas, each finding in one area, no source text or key material in a finding, and a `summary.json` another agent can read.
 
@@ -67,9 +67,9 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 | Path the code could take | How it stays in |
 | --- | --- |
-| On their own machine | `introspection local --work-dir <this Recipe>`, run from a folder beside their checkout, checks the checkout the prompt names. Nothing is cloned, and the results go to `outputs/pq/` in that folder. |
+| On their own machine | `introspection local --work-dir <their copy of this Recipe>`, run from inside their checkout, checks it in place. Nothing is cloned, and the results go to `.pq/` in that repository. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
-| Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. `llm_mode: managed` sends them through Introspection's model gateway, outside the boundary. |
+| Model calls | The default, `llm_mode: managed`, sends them through Introspection's model gateway, outside the boundary. To keep them in, use `llm_mode: byok` and bind an `llm` endpoint inside the boundary (see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok)). Locally, the model the person's Pi uses. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
 | GitHub | The code already lives there (or on GitHub Enterprise Server inside the firewall). The agent reads it and writes only `pq/*` branches and pull requests, which describe their change and never the findings. |
 | The results | Only in the output directory: the task's output files on the platform, or `.pq/` in the repository locally, which the agent adds to `.git/info/exclude` so no commit or push can carry it. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
@@ -86,30 +86,41 @@ pi auth login anthropic       # sign in with your Claude account, or add --api-k
 
 The first run installs the Recipes extension Pi needs; nothing else is required.
 
-**2. Get this Recipe** (once), anywhere outside your repository:
+**2. Make your own copy of this Recipe** (once), in a folder that is not inside a git repository:
 
 ```bash
-git clone https://github.com/introspection-org/recipe-post-quantum ~/.introspection/recipes/post-quantum
+cd ~/src
+introspection init post-quantum --template template-post-quantum
 ```
 
-Run `git -C ~/.introspection/recipes/post-quantum pull` to update it later.
+`init` copies this template without its history into `~/src/post-quantum`, a repository of its own that you can change, commit and later deploy. Run it outside the repository you want checked: inside a git repository, `init` adds the Recipe to that repository instead. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
 **3. Run it from inside the repository you want checked:**
 
 ```bash
 cd ~/src/your-repo
-introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check this repository for post-quantum risks"
+introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
 ```
 
 `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's.
 
 ## Deploy on the platform
 
-1. Deploy your own copy: a repository of yours holding this Recipe, which the Operator can create for you. In its `.introspection/post-quantum.yaml`, grant the repositories to check:
+1. Create your own copy from this template, as in step 2 above, and push it to a repository of yours:
+
+   ```bash
+   introspection init post-quantum --template template-post-quantum
+   ```
+
+   Push it to GitHub, or to a repository the platform hosts (`introspection repositories add <slug> --provider hosted`), which needs no GitHub integration.
+
+   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`. GitHub's **Use this template** works too.
+
+   In `.introspection/post-quantum.yaml`, grant the repositories to check:
 
    ```yaml
    runtime:
-     llm_mode: byok
+     llm_mode: managed
      github:
        repositories:
          - your-org/your-repo
@@ -120,23 +131,23 @@ introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check t
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
 
-2. Bind the model endpoint:
-
-   ```bash
-   introspection bindings credentials create --name ANTHROPIC_API_KEY --from-env ANTHROPIC_API_KEY -r post-quantum
-   introspection bindings endpoints create --kind llm --name anthropic \
-     --endpoint-url https://<model endpoint inside your boundary> \
-     --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
-   ```
-
-   **To use Introspection's managed models instead of your own key,** change that one line in your copy's manifest to `llm_mode: managed` and skip this step: no credential or endpoint is bound. The models in `agents/*.yaml` must then be ones the managed gateway serves. The mode is fixed when a version is built, so it applies from the next version built from your default branch. With it, the agent's model calls, and so the source it reads, go through Introspection's model gateway and not to an endpoint you chose.
+2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
 3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
-4. `introspection check`, then merge to build a version, and start a chat on the runtime: "Check my code for post-quantum risks".
+4. `introspection check`, then `introspection runtimes create` from your copy to create the runtime and its first version. Later versions build from each push to your default branch. Start a chat on the runtime: "Check my code for post-quantum risks".
 
-## Run it from another agent
+## Use your own model endpoint (`llm_mode: byok`)
 
-A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. The gate takes the fix task's `pq.approved` as the approvals, so that task publishes for those areas and no others; whoever may start a task on the runtime vouches for them. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
+Optional. With `llm_mode: managed`, the agent's model calls, and so the source it reads, go through Introspection's model gateway. To send them only to an endpoint you choose, set `llm_mode: byok` in your copy's manifest and bind the endpoint:
+
+```bash
+introspection bindings credentials create --name ANTHROPIC_API_KEY --from-env ANTHROPIC_API_KEY -r post-quantum
+introspection bindings endpoints create --kind llm --name anthropic \
+  --endpoint-url https://<model endpoint inside your boundary> \
+  --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
+```
+
+Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
 
 ## Develop
 
