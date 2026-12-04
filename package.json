@@ -1,7 +1,7 @@
 {
   "name": "post-quantum",
   "version": "0.1.0",
-  "description": "Checks a codebase for quantum-vulnerable public-key cryptography, reviews up to eight areas to improve with the person, and opens a verified pull request for each one they approve, without the code leaving the customer's boundary.",
+  "description": "Checks a codebase for quantum-vulnerable public-key cryptography, reviews up to eight areas to improve with the person, and opens a verified pull request for each one they approve. It can run entirely inside the customer's boundary.",
   "keywords": [
     "pi-package",
     "pi-coding-agent",
