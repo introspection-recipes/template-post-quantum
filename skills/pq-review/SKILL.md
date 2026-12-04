@@ -35,7 +35,7 @@ Write `$OUT/areas.json`:
 ]
 ```
 
-`title` is the outcome in the person's words, not the mechanism. `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing.
+`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing.
 
 ## 2. Write the cards
 
