@@ -20,18 +20,21 @@ flowchart TD
     fix -- "already met" --> met(["The evidence is written.<br/>Nothing is changed"])
     fix --> gate{"GATE<br/>Is this area approved, by the review<br/>or by the task that started the run?"}
     gate -- no --> refused(["Refused"])
-    gate -- "yes, and the person answered<br/>No, open them ready" --> ready(["Pull request opened ready on pq/area.<br/>A person merges"])
+    gate -- "yes, and the person answered<br/>No, I have my own review process" --> ready(["Pull request opened ready on pq/area.<br/>A person merges"])
     gate -- "yes, and the person answered<br/>Yes, review first" --> draft(["Draft pull request opened on pq/area"])
-    draft --> verify[["VERIFIER, a different model<br/>tries to break the draft<br/>reports, never commits"]]
+    draft --> ci["CI<br/>The lead confirms the draft and waits for its checks,<br/>at most 15 minutes, and fixes a failure the change caused"]
+    ci --> verify[["VERIFIER, a different model<br/>tries to break the draft<br/>reports, never commits"]]
     verify -- "fails, at most twice" --> refix["The lead checks each problem and fixes<br/>the confirmed ones with new commits"]
     refix --> verify
-    verify -- passes --> marked(["Marked ready for review.<br/>A person merges"])
+    verify -- passes --> green{"CI green on<br/>the final commit?"}
+    green -- yes --> marked(["Marked ready for review.<br/>A person merges"])
+    green -- "failing, or still running<br/>after 15 minutes" --> held(["Left a draft,<br/>checks_failed or checks_pending"])
     verify -- "still fails" --> kept(["Left a draft,<br/>with the problems still open"])
 ```
 
 Each card is an outcome the person approves, not a mechanism: what will hold afterwards, where in the code, what changes, what keeps working for clients that have not changed, what they would still do themselves (generate a key, deploy), and how it is checked.
 
-When the person approves at least one code change, the agent asks once whether a different model should review each pull request before it is marked ready. **Yes, review first** opens each one as a draft; the verifier, on GPT-6.2 Astra, reviews it and replies with the problems it finds, changing nothing; the lead checks each problem the verifier reports against the code, fixes the confirmed ones with new commits, and has it reviewed again, at most twice; and only a draft that passes is marked ready. One that still fails stays a draft, recorded `pr_draft` with the problems. **No, open them ready** opens each pull request ready for review once the repository's own checks pass, for teams whose own review tools pick a pull request up when it is ready; no verifier runs.
+When the person approves at least one code change, the agent asks once whether a different model should review each pull request before it is marked ready. **Yes, review first** opens each one as a draft. The lead confirms the draft exists and waits for its CI checks, for at most 15 minutes, so the review is not spent on what CI catches: a failure the change caused is fixed with a new commit, and one that fails the same way on the base branch is recorded as pre-existing, not fixed. Then the verifier, on GPT-6.2 Astra, reviews it and replies with the problems it finds, changing nothing; the lead checks each problem the verifier reports against the code, fixes the confirmed ones with new commits, and has it reviewed again, at most two rounds of fixes in all. Before marking it ready, the lead checks CI again on the draft's final commit: a draft is marked ready only when the review passed and every required check passed, was skipped, or fails the same way on the base branch. Otherwise it stays a draft, recorded `pr_draft` with a reason: `checks_failed`; `checks_pending`, when its checks are still running after 15 minutes (a repository whose CI builds images can take 30 to 60 minutes, and the run does not wait that long); `review_failed`, with the problems still open; or `self_review`, when no independent reviewer ran. `decisions.json` and `summary.json` record each pull request's CI state on its final commit as `ci`: `pass`, `fail`, `pending`, `none` (the repository runs no checks on it) or `not_awaited`. **No, I have my own review process** opens each pull request ready for review once the repository's own checks pass, for teams whose existing reviewers, including any AI review agents, take it from there; no verifier runs and CI is not awaited (`ci` `not_awaited`).
 
 The verifier is a different model family from the lead on purpose, so its review does not share the author's blind spots.
 
@@ -110,7 +113,7 @@ cd ~/src/your-repo
 introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
 ```
 
-`--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, open them ready** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
+`--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, I have my own review process** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
 
 ## Deploy on the platform
 
@@ -155,7 +158,7 @@ introspection bindings endpoints create --kind llm --name anthropic \
   --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
 ```
 
-Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. Set it to a model your endpoint serves, of another family where it serves one, or answer **No, open them ready** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
+Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. Set it to a model your endpoint serves, of another family where it serves one, or answer **No, I have my own review process** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
 
 ## Develop
 
@@ -169,7 +172,7 @@ introspection check    # needs Node.js 24
 - **Run end to end so far:** in a staging sandbox on Introspection's managed models, against a small sample repository; and on one machine with the person's own model key, against one real codebase. **Not yet run:** on a customer's own data plane, with a customer's model endpoint bound on the platform, from another agent, or on a codebase its authors did not write.
 - The scanner finds places to read. It misses algorithms a library picks by default, configuration generated at build time, and anything outside the tree, which is why the readers and the local run exist.
 - Without live observation, a finding says what the code does, not what a deployment runs.
-- A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete. With **No, open them ready**, no verifier runs: the pull request has passed only the lead's own checks until your review tools read it.
+- A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete. With **No, I have my own review process**, no verifier runs and CI is not awaited: the pull request has passed only the lead's own checks until your review tools read it.
 
 ## Credits
 
