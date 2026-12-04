@@ -5,7 +5,7 @@ description: Reference for the post-quantum steps - which public-key uses are at
 
 # Post-quantum reference
 
-State no cryptographic fact that is not here or in a source you opened during the task, and check the installed version of any library, runtime or proxy before recommending what it supports. Support is moving quickly.
+State no cryptographic fact that is not here or in a source you opened during the task, and check the version of any library, runtime or proxy before recommending what it supports: the one the lockfile, manifest or base image pins, or a runtime already on the machine. Never build or start anything to find it. Support is moving quickly.
 
 ## What is at risk
 
@@ -58,6 +58,7 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 | Other signed tokens (JWT, SAML, OIDC) | ML-DSA under RFC 9964 (`kty: AKP`, `alg: ML-DSA-65`); algorithm and key set configurable; verifiers accept the new algorithm first; then the issuer switches; the old key retires after the longest token lifetime | The token library supports ML-DSA ([Upstream support and open work](#upstream-support-and-open-work)); otherwise `wait`, and make the algorithm configurable now |
 | Data encrypted to a public key (envelopes, JWE, PGP, backups) | The format's own post-quantum or hybrid mode, with a version marker; readers before writers | The format defines one. If not, `wait`; never invent one. Re-encrypting old data is a person's decision |
 | Asymmetric KMS or HSM key | The provider's ML-DSA or ML-KEM key spec | Creating the key is a `human_task`; the code change makes the key id and algorithm configurable |
+| Managed cloud load balancer TLS | AWS ALB and NLB: a post-quantum security policy, `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` (or `-FIPS-PQ-2025-09`), which offers `X25519MLKEM768` and falls back to classical groups; a separate `-PQ-` policy covers the hop to targets. Other providers: what their policy list offers | A pinned policy name in charts, ingress annotations or infrastructure code is the setting; the change is that name. Policies offered when this skill was written (AWS, November 2025); a provider not listed here is `unverified` until its documentation in the repository or a pinned module says so |
 | Public certificates (ACME, public CAs) | What the issuer offers; today classical | `wait`: browsers and public CAs do not issue or accept ML-DSA certificates yet |
 | Release and artifact signing | A second signature with ML-DSA or SLH-DSA where the format allows it; verifiers first | The signing tool's version |
 | A library default | Often already hybrid after an upgrade: test first | The installed version |

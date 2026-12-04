@@ -5,7 +5,7 @@ description: "Second step of a post-quantum check: inventory every use of quantu
 
 # Post-quantum: scan
 
-The scan changes nothing in the repository. It reads, runs the code locally where that helps, and writes only to `$OUT`. Read `pq-targets` first: it holds the roles, the bands and the targets this step uses.
+The scan changes nothing in the repository. It reads, observes what the unchanged code does, and writes only to `$OUT`. It never tests a fix, a proposed configuration, or another repository: that waits for the review. Read `pq-targets` first: it holds the roles, the bands and the targets this step uses.
 
 ## 1. Map the code
 
@@ -38,7 +38,7 @@ Give each area to its own `pqc-reader` subagent, all at once, with: the checkout
 
 A reader writes one block per observation, most important first: the place with its line, the algorithm and parameters as written, the role, on by default or what turns it on, the lifetime of the key or the data, who trusts the key, any hybrid or post-quantum option already there, and READ (it read the code) or INFERRED.
 
-**Area 7 is yours, while the readers work.** Where the product can be started locally in a few minutes, or its modules run on the pinned runtime, find what it actually offers: the TLS groups a local listener negotiates (`openssl s_client -connect localhost:<port> -groups X25519MLKEM768` and without), what the runtime's TLS client offers by default, and the algorithm of keys it generates. This is evidence `local_run`. It shows what the code does, not what the organization's deployment does.
+**Area 7 is yours, only while the readers work, and it stops when they finish.** Use only runtimes, images and `cheap` checks already on the machine (`checks.json`): read versions, and run at most one handshake per listener or client kind. Never build an image, start a stack, install a tool, or search outside the checkout; a probe that fails twice is dropped and its finding stays `unverified`. Within that, find what the unchanged code actually offers: the TLS groups a local listener negotiates (`openssl s_client -connect localhost:<port> -groups X25519MLKEM768` and without), what the runtime's TLS client offers by default, and the algorithm of keys it generates. This is evidence `local_run`. It shows what the code does, not what the organization's deployment does.
 
 Nothing reaches outside the sandbox but the Git host and the package registries the sandbox already allows. No probes of the organization's live systems.
 
@@ -52,7 +52,7 @@ For each finding, from the readers' notes and your own reading:
 - **trusted_by**: what falls if this key is broken, and what stays isolated. A key several systems trust (a private CA, a single sign-on signing key, a release key, a shared token key) ranks above the same use in one system.
 - **reach**: `internal` when the organization runs every party to the connection or token, `partner` or `public` when an outside party is one of them, `unknown` otherwise. Decide it from who connects, not where the code lives.
 - **band**, by `pq-targets`. **verdict** `confirmed` when you or a reader read it at the pinned commit; `unverified` with a `check` that settles it otherwise.
-- **target**: the kind of change from `pq-targets`, in one sentence, naming its blocker if there is one.
+- **target**: the kind of change from `pq-targets`, in one sentence, naming a blocker only when the pinned versions already show one; whether the target is reachable is checked after approval.
 
 Write `$OUT/findings.json` in rank order, ids `F-001` upward, then:
 
