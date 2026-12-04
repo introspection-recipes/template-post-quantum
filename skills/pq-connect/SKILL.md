@@ -47,6 +47,8 @@ On a host without `introspection_open`, give the same steps as the commands `int
 - **On the platform**: `OUT=/workspace/outputs/pq`. The platform keeps it as the task's output files on this project's data plane.
 - **A local run**: `OUT=<checkout>/.pq`, inside the repository being checked, so the review can show the cards and the report. Keep git from ever seeing it before writing anything there: add the line `/.pq/` to `$(git -C <checkout> rev-parse --git-common-dir)/info/exclude` unless it is there, and say in one sentence that you did. That file is the checkout's own local ignore list and is never committed, so the results stay out of every commit, push and `git add -A`. Give a card or the report to `review_artifacts` and `show_artifact` by its path under `.pq/`.
 
+If `$OUT/run.json` already exists with `run_status` `complete`, do not write it: go to step 5, a second round.
+
 Write `$OUT/run.json`:
 
 ```json
@@ -65,7 +67,18 @@ Before anything is scanned or changed, read how the repository is built and test
 
 `covers` is the paths or file kinds it checks; `installed` whether its tools are on this machine now; `cost` is `cheap` (under a minute), `slow`, or `expensive` (an image build, a cluster or a service stack); `ci` the workflow that already runs it on a pull request, if one does. Read the files; never run a command to find out what it does. The scan, the fix and the verifier all use this file, and nobody rediscovers it.
 
-## 5. A fix task from an earlier scan
+## 5. A second round
+
+When `$OUT/run.json` already exists with `run_status` `complete`, this is the same check again. Run `node "<pq-review's directory>/cards.mjs" "$OUT" --held`. With nothing held, start over: move `$OUT` aside to `$OUT.<UTC timestamp>` and begin at step 3. Otherwise, say in one sentence how many are held and that you will offer the next round, then:
+
+1. Move this round's `areas.json`, `decisions.json`, `cards/` and `summary.json` to `$OUT/rounds/<n>/`, `n` being `run.json`'s `round` (1 when absent).
+2. Record the new commit in `run.json`, set `round` to `n + 1` and `run_status` to `in_progress`.
+3. Re-check each held finding at the new commit: read its places again. A finding the code no longer shows gets `"resolved": "<commit>"` in `findings.json`; never delete one. Run `pq-scan`'s validator.
+4. Go straight to `pq-review`; do not scan again.
+
+The person asks for this as "continue the post-quantum check", or simply runs the check again in the same repository.
+
+## 6. A fix task from an earlier scan
 
 When the task metadata names `"pq": {"approved": [...]}` and `/workspace/files/` holds that scan's `findings.json` and `areas.json`, do not scan again: copy both into `$OUT`, check them with `pq-review`'s `cards.mjs`, write `decisions.json` with the named areas `approved` and the rest `not_reviewed`, and go straight to `pq-fix`, which re-reads each finding at the current commit before changing anything.
 
