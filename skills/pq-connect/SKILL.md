@@ -36,7 +36,7 @@ For **A GitHub repository**, each connection is its own call, with `wait: true`,
 `connected` is what the person did, not proof. Try the clone.
 
 - **It clones**: carry on.
-- **It does not**: this runtime may clone only the repositories its version was built with. Tell the person in two sentences: the repository is now connected to the project, and this agent needs it added to its repositories and deployed again before it can read it, which the Operator does when asked "add <owner/name> to post-quantum's repositories and deploy". Then stop, as below.
+- **It does not**: this runtime may clone only the repositories its version was built with. Tell the person in two sentences: the repository is now connected to the project, and this agent needs it added to its repositories and deployed again before it can read it, by adding `<owner/name>` under `runtime.github.repositories` in the Recipe's `.introspection/post-quantum.yaml` and merging that to its default branch, which builds a new version. Then stop, as below.
 
 On a host without `introspection_open`, give the same steps as the commands `introspection open --integrations github --wait` and `introspection open --repository --name <name> --wait` for the person to run, and wait for them to say they are done.
 

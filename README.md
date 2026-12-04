@@ -105,7 +105,15 @@ introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check t
 
 ## Deploy on the platform
 
-1. Deploy your own copy: a repository of yours holding this Recipe, which the Operator can create for you. In its `.introspection/post-quantum.yaml`, grant the repositories to check:
+1. Create your own copy from this template, and push it to a repository of yours:
+
+   ```bash
+   introspection init post-quantum --template template-post-quantum
+   ```
+
+   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`. GitHub's **Use this template** works too.
+
+   In `.introspection/post-quantum.yaml`, grant the repositories to check:
 
    ```yaml
    runtime:
