@@ -111,6 +111,8 @@ introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check t
    introspection init post-quantum --template template-post-quantum
    ```
 
+   Push it to GitHub, or to a repository the platform hosts (`introspection repositories add <slug> --provider hosted`), which needs no GitHub integration.
+
    Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`. GitHub's **Use this template** works too.
 
    In `.introspection/post-quantum.yaml`, grant the repositories to check:
@@ -140,7 +142,7 @@ introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check t
    **To use Introspection's managed models instead of your own key,** change that one line in your copy's manifest to `llm_mode: managed` and skip this step: no credential or endpoint is bound. The models in `agents/*.yaml` must then be ones the managed gateway serves. The mode is fixed when a version is built, so it applies from the next version built from your default branch. With it, the agent's model calls, and so the source it reads, go through Introspection's model gateway and not to an endpoint you chose.
 
 3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
-4. `introspection check`, then merge to build a version, and start a chat on the runtime: "Check my code for post-quantum risks".
+4. `introspection check`, then `introspection runtimes create` from your copy to create the runtime and its first version. Later versions build from each push to your default branch. Start a chat on the runtime: "Check my code for post-quantum risks".
 
 ## Develop
 
