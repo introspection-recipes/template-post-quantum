@@ -21,7 +21,7 @@ This Recipe is built to run where the customer's code already is: on their own m
 
 ## Asking
 
-Ask only at the points the steps name: which code, if it isn't clear; and the review of the cards. Every choice is `ask_user_question`, every connection `introspection_open` with `wait: true`, each on its own in a turn. Where nobody can answer, the run is delegated: take the default, record the open question, and never wait.
+Ask only at the points the steps name: which code, if it isn't clear; how to go on, when a local run was started inside the checkout; and the review of the cards. Every choice is `ask_user_question`, every connection `introspection_open` with `wait: true`, each on its own in a turn. Where nobody can answer, the run is delegated: take the default, record the open question, and never wait.
 
 ## Finishing
 

@@ -14,7 +14,9 @@ flowchart TD
     mode -- yes --> report(["The report is shown.<br/>Nothing is changed"])
     mode -- no --> review{{"REVIEW<br/>The person decides each card:<br/>approve, comment, or request changes"}}
     review -- not approved --> skip(["No change for that area"])
-    review -- approved --> fix["FIX<br/>The lead changes the code<br/>in its own worktree"]
+    review -- "approved: a person's task, or a wait" --> steps(["The steps or the review date are written.<br/>Nothing is changed"])
+    review -- "approved: a code change" --> fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree"]
+    fix -- "already met" --> met(["The evidence is written.<br/>Nothing is changed"])
     fix --> verify[["VERIFIER<br/>tries to break the change<br/>reports, never commits"]]
     verify -- "fails, at most twice" --> fix
     verify -- passes --> gate{"GATE<br/>Did the review record<br/>an approval for this area?"}
@@ -121,13 +123,13 @@ A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans
 ## Develop
 
 ```bash
-npm test               # the scripts' tests
+npm test               # the scripts' and the extensions' tests
 introspection check    # needs Node.js 24
 ```
 
 ## Limits
 
-- **Not yet run end to end with a model.** `introspection check` passes and the scripts are tested; a staging run against a real repository is next.
+- **Run end to end so far:** in a staging sandbox on Introspection's managed models, against a small sample repository; and on one machine with the person's own model key, against one real codebase. **Not yet run:** on a customer's own data plane, with a customer's model endpoint bound on the platform, from another agent, or on a codebase its authors did not write.
 - The scanner finds places to read. It misses algorithms a library picks by default, configuration generated at build time, and anything outside the tree, which is why the readers and the local run exist.
 - Without live observation, a finding says what the code does, not what a deployment runs.
 - A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete.
