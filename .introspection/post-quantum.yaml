@@ -2,8 +2,14 @@ name: post-quantum
 path: .
 description: Post-quantum cryptography audit and verified remediation for the repositories this runtime is granted
 runtime:
-  # The model is called through the customer's own endpoint, so source read by
-  # the agent goes only to a provider the customer chose (see README).
-  llm_mode: byok
-  # No repository is granted here. A deployment adds its own under
-  # runtime.github (see README, "Deploy on the platform"); a local run needs none.
+  # Introspection's managed models, so no model endpoint needs binding. A
+  # deployment that must keep source inside its own boundary sets byok and
+  # binds its own endpoint (see README, "Use your own model endpoint").
+  llm_mode: managed
+  # The repositories to check: replace the placeholder below with yours.
+  github:
+    repositories:
+      - your-org/your-repo
+    permissions:
+      contents: write # read, for a scan that opens no pull requests
+      pull_requests: write # leave out with contents: read

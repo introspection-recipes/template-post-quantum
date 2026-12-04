@@ -2,7 +2,8 @@
 // say, so they do not rest on the instructions alone:
 //
 //   1. Only the lead commits, pushes or writes to the Git host, and what it
-//      writes there is a pull request it opens: nothing else.
+//      writes there is a pull request it opens, as a draft or not, and marking
+//      that draft ready: nothing else.
 //   2. Nothing is pushed or opened for an area the person has not approved.
 //      A report-only run has no approvals, so it publishes nothing.
 //   3. A checkout is changed only in a worktree under the output folder's
@@ -16,13 +17,12 @@
 //
 // Pure: no Pi imports, so it is tested directly.
 
-// Where pq-connect puts the output folder: `outputs/pq/` on the platform and
-// beside a local checkout, `~/.introspection/post-quantum/<name>/<time>/` for a
-// local run started inside one. A variable the command does not set itself is
-// no path: each bash call is a new shell.
-const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.introspection/post-quantum/[^/]+/[^/]+)`;
+// Where pq-connect puts the output folder: `outputs/pq/` on the platform, and
+// `.pq/` inside the checkout for a local run (git ignores it through
+// .git/info/exclude). A variable the command does not set itself is no path:
+// each bash call is a new shell.
+const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.pq)`;
 const WORKTREE = new RegExp(`${OUT_DIR}/worktrees/`);
-const VERIFICATION = new RegExp(`${OUT_DIR}/verification/`);
 
 const TREE_CHANGING = new Set([
   "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
@@ -92,17 +92,6 @@ export function reviewsFromText(text) {
     if (m) reviews.push({ path: m[1], decision: DECISIONS[m[2]] });
   }
   return reviews;
-}
-
-// The area ids in the task metadata's `pq.approved`, or none. The platform
-// gives a task's metadata to its sandbox as INTROSPECTION_TASK_METADATA_JSON.
-export function taskApproved(env) {
-  try {
-    const approved = JSON.parse(env?.INTROSPECTION_TASK_METADATA_JSON || "{}")?.pq?.approved;
-    return Array.isArray(approved) ? approved.filter((area) => typeof area === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 function areaOfBranch(name) {
@@ -289,14 +278,11 @@ function isPq(name) {
   return /^pq\//.test(name ?? "");
 }
 
-export function createGate({ lead, taskApproved = [] } = {}) {
+export function createGate({ lead } = {}) {
   const approved = new Set();
-  // Areas the task itself names as approved: `pq.approved` in its metadata,
-  // which whoever started the task set, outside this session.
-  const fromTask = new Set(taskApproved.map((a) => String(a).toLowerCase()));
 
   function notApproved(area) {
-    return approved.has(area) || fromTask.has(area)
+    return approved.has(area)
       ? null
       : `Area ${area.toUpperCase()} has no recorded approval from the review, so nothing is published for it.`;
   }
@@ -436,8 +422,16 @@ export function createGate({ lead, taskApproved = [] } = {}) {
       if (!area) return "Name the branch with --head pq/<area id>, so its approval can be checked.";
       return notApproved(area);
     }
-    if (group === "pr") return `gh pr ${action} is refused: this Recipe opens pull requests and changes none, its own included.`;
-    return `gh ${[group, action].filter(Boolean).join(" ")} is refused: this Recipe opens pull requests and writes nothing else to the Git host.`;
+    if (group === "pr" && action === "ready") {
+      // Marks a draft this run opened ready for review, named by its branch so
+      // its approval can be checked: never by number or URL, never undone.
+      const args = rest.slice(i + 1);
+      const area = args.length === 1 ? areaOfBranch(args[0]) : null;
+      if (!area) return "Name the branch: gh pr ready pq/<area id>, with nothing else, so its approval can be checked.";
+      return notApproved(area);
+    }
+    if (group === "pr") return `gh pr ${action} is refused: this Recipe opens pull requests (gh pr create --head pq/<area id>, --draft or not) and marks its drafts ready (gh pr ready pq/<area id>), and changes nothing else.`;
+    return `gh ${[group, action].filter(Boolean).join(" ")} is refused: this Recipe opens pull requests and marks its drafts ready, and writes nothing else to the Git host.`;
   }
 
   function checkBash(raw, cwd) {
@@ -487,11 +481,10 @@ export function createGate({ lead, taskApproved = [] } = {}) {
     // Returns why a call is refused, or null to let it run.
     check(toolName, input, cwd = "") {
       if (toolName === "bash") return checkBash(String(input?.command ?? ""), cwd);
+      // A subagent has no write or edit tool, and reports what it found to the
+      // lead; this holds it should one be given either.
       if (!lead && (toolName === "write" || toolName === "edit")) {
-        const file = join(cwd, String(input?.path ?? input?.file_path ?? ""));
-        if (!under(VERIFICATION, file) && !under(WORKTREE, file)) {
-          return "A subagent's write and edit tools reach only the output folder's verification/ and worktrees/ directories.";
-        }
+        return "A subagent changes no file, its own worktree included. Put what you found, with path:line and the fix you suggest, in your reply to the lead.";
       }
       return null;
     },

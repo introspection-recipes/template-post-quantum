@@ -1,6 +1,6 @@
 # Post-quantum check
 
-A Recipe that checks a codebase for public-key cryptography a quantum computer breaks (RSA, ECDSA, ECDH, EdDSA, X25519, Diffie-Hellman, DSA), shows the person the areas most worth improving, and opens a verified pull request for each area they approve. It is built to run where the customer's code already is: on their own machine, or on a data plane in their own cloud, so the code never leaves their boundary.
+A Recipe that checks a codebase for public-key cryptography a quantum computer breaks (RSA, ECDSA, ECDH, EdDSA, X25519, Diffie-Hellman, DSA), shows the person the areas most worth improving, and opens a verified pull request for each area they approve. It is built to run where the customer's code already is: on their own machine, or on a data plane in their own cloud. With their own model endpoint as well, the code never leaves their boundary.
 
 ## What the person sees
 
@@ -15,30 +15,38 @@ flowchart TD
     mode -- no --> review{{"REVIEW<br/>The person decides each card:<br/>approve, comment, or request changes"}}
     review -- not approved --> skip(["No change for that area"])
     review -- "approved: a person's task, or a wait" --> steps(["The steps or the review date are written.<br/>Nothing is changed"])
-    review -- "approved: a code change" --> fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree"]
+    review -- "approved: a code change" --> choice{{"Would you like a different model to review<br/>the pull requests before they're marked ready?"}}
+    choice --> fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree and runs the checks"]
     fix -- "already met" --> met(["The evidence is written.<br/>Nothing is changed"])
-    fix --> verify[["VERIFIER<br/>tries to break the change<br/>reports, never commits"]]
-    verify -- "fails, at most twice" --> fix
-    verify -- "still fails" --> failed(["Recorded with its evidence.<br/>Nothing is opened"])
-    verify -- passes --> gate{"GATE<br/>Is this area approved, by the review<br/>or by the task that started the run?"}
-    gate -- yes --> pr(["Pull request opened on pq/area.<br/>A person merges"])
+    fix --> gate{"GATE<br/>Is this area approved, by the review<br/>or by the task that started the run?"}
     gate -- no --> refused(["Refused"])
+    gate -- "yes, and the person answered<br/>No, open them ready" --> ready(["Pull request opened ready on pq/area.<br/>A person merges"])
+    gate -- "yes, and the person answered<br/>Yes, review first" --> draft(["Draft pull request opened on pq/area"])
+    draft --> verify[["VERIFIER, a different model<br/>tries to break the draft<br/>reports, never commits"]]
+    verify -- "fails, at most twice" --> refix["The lead checks each problem and fixes<br/>the confirmed ones with new commits"]
+    refix --> verify
+    verify -- passes --> marked(["Marked ready for review.<br/>A person merges"])
+    verify -- "still fails" --> kept(["Left a draft,<br/>with the problems still open"])
 ```
 
 Each card is an outcome the person approves, not a mechanism: what will hold afterwards, where in the code, what changes, what keeps working for clients that have not changed, what they would still do themselves (generate a key, deploy), and how it is checked.
+
+When the person approves at least one code change, the agent asks once whether a different model should review each pull request before it is marked ready. **Yes, review first** opens each one as a draft; the verifier, on GPT-6.2 Astra, reviews it and replies with the problems it finds, changing nothing; the lead checks each problem the verifier reports against the code, fixes the confirmed ones with new commits, and has it reviewed again, at most twice; and only a draft that passes is marked ready. One that still fails stays a draft, recorded `pr_draft` with the problems. **No, open them ready** opens each pull request ready for review once the repository's own checks pass, for teams whose own review tools pick a pull request up when it is ready; no verifier runs.
+
+The verifier is a different model family from the lead on purpose, so its review does not share the author's blind spots.
 
 ## Who can do what
 
 | Agent | Model | Reads the code | Changes a checkout | Writes to the Git host |
 | --- | --- | --- | --- | --- |
-| Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Pull requests, for approved areas only |
+| Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Pull requests, as drafts or ready, for approved areas only, and marking its own drafts ready |
 | Reader | Claude Sonnet 5.5 | Yes | No: it has no shell and no write tool | No |
-| Verifier | Claude Sonnet 5.5 | Yes | Checks a commit out in its own worktree; never commits | No |
+| Verifier | GPT-6.2 Astra, a different model family on purpose | Yes | Checks a commit out in its own worktree to run the checks; edits no file and never commits | No: it reads the draft with git, and replies to the lead |
 
 Three rules are held by `extensions/gate.mjs`, which refuses the tool call, as well as by the instructions:
 
-- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and so is a branch it would make. Its `write` and `edit` tools reach only the output folder's `verification/` and `worktrees/` directories; what the verifier runs in its shell is not confined to them.
-- **Nothing is published without the person's approval.** A push names only `pq/<area>` branches, and it and `gh pr create --head pq/<area>` run only after the review step returned an approval for that area's card. A report-only run has no approvals, so it publishes nothing. The only thing written to the Git host is that pull request: a merge, a plain forced push, a push to any other branch, and every other `gh` write are refused.
+- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and so is a branch it would make. No subagent has a `write` or `edit` tool, and the gate refuses one should it be given: the verifier replies with its verdict and the lead writes it to `verification/`. What the verifier runs in its shell to check out a commit and run the checks is not confined.
+- **Nothing is published without the person's approval.** A push names only `pq/<area>` branches, and it, `gh pr create --head pq/<area>` (with `--draft` or without) and `gh pr ready pq/<area>` run only after the review step returned an approval for that area's card. `gh pr ready` takes only that branch name: a number, a URL, no argument (the current branch) and `--undo` are refused. A report-only run has no approvals, so it publishes nothing. The only things written to the Git host are that pull request and marking it ready: a merge, a plain forced push, a push to any other branch, and every other `gh` write are refused.
 - **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory. What a worktree shares with the checkout is the person's, and the plain ways to change it are refused: `git stash`, a write to the configuration or the remotes, a worktree on a branch that is not `pq/`, and deleting, renaming, copying over or moving a branch whose name does not start with `pq/`. The lead's own `write` and `edit` tools are not gated.
 
 The gate reads `git` and `gh` by name, wherever they stand in a command outside quoted text. Quoted text and heredocs are never read as commands: where a command names a shell or a `.sh` file and its text mentions `git` or `gh`, the whole command is refused, so `bash -c "git status"` is told to run git directly. A command hidden in a script written earlier, an alias or a variable is not seen, and not every way to move a branch is refused. The access a session holds is the boundary that cannot be talked around: the runtime's GitHub grant on the platform, or the person's own login in a local run.
@@ -52,14 +60,14 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `SYSTEM.md` | Trust, scope and the in-boundary rules |
 | `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the two subagents |
 | `agents/pqc-reader.yaml` | Reads one area and replies with its notes; it cannot change anything |
-| `agents/pqc-verifier.yaml` | Checks a change it did not write, in its own worktree, and tries to show it fails |
-| `skills/pq-connect` | Find or connect the code; set up the output outside the checkout |
-| `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text) and `validate.mjs` (the findings contract) |
-| `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
-| `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
+| `agents/pqc-verifier.yaml` | Reviews a draft pull request it did not write, on a different model family, in its own worktree, and tries to show it fails |
+| `skills/pq-connect` | Find or connect the code; set up the output where git never tracks it |
+| `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
+| `skills/pq-review` | Grouping into at most eight areas, `cards.mjs`, which checks them and writes the cards, and the question on an independent review |
+| `skills/pq-fix` | Fix, pull request, independent review, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
-| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record, and from `pq.approved` in the task's metadata; the decisions are in `lib/gate.mjs` |
+| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record; the decisions are in `lib/gate.mjs` |
 
 The scripts are plain Node.js with no dependencies, so the output files are checked by code rather than by the model: at most eight areas, each finding in one area, no source text or key material in a finding, and a `summary.json` another agent can read.
 
@@ -67,59 +75,104 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 | Path the code could take | How it stays in |
 | --- | --- |
-| On their own machine | `introspection local --work-dir <this Recipe>`, run from a folder beside their checkout, checks the checkout the prompt names. Nothing is cloned, and the results go to `outputs/pq/` in that folder. |
+| On their own machine | `introspection local --work-dir <their copy of this Recipe>`, run from inside their checkout, checks it in place. Nothing is cloned, and the results go to `.pq/` in that repository. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
-| Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. `llm_mode: managed` sends them through Introspection's model gateway, outside the boundary. |
+| Model calls | The default, `llm_mode: managed`, sends them through Introspection's model gateway, outside the boundary. To keep them in, use `llm_mode: byok` and bind an `llm` endpoint inside the boundary (see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok)). Locally, the model the person's Pi uses. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
 | GitHub | The code already lives there (or on GitHub Enterprise Server inside the firewall). The agent reads it and writes only `pq/*` branches and pull requests, which describe their change and never the findings. |
-| The results | Only in the output directory, outside the checkout: the task's output files on the platform, or the local folder above. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
+| The results | Only in the output directory: the task's output files on the platform, or `.pq/` in the repository locally, which the agent adds to `.git/info/exclude` so no commit or push can carry it. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
 | Web and live systems | None. No web research and no probes of the organization's running systems: findings are `code` or `local_run`, never `live`. |
 
 ## Run it on your own machine
 
-Start in a folder beside the checkout, name the checkout in the prompt, and point `--work-dir` at this Recipe. Pi runs in the directory you start it from, and the Recipe is found from `--work-dir`:
+1. Install the Introspection CLI and Pi (once; needs Node.js 24 or later):
 
-```bash
-mkdir -p ~/pq-check && cd ~/pq-check
-introspection local --work-dir ~/src/recipe-post-quantum -- "Check ~/src/your-repo for post-quantum risks. Skip apps/legacy-vpn."
-```
+   ```bash
+   npm install -g @introspection-ai/cli @earendil-works/pi-coding-agent
+   pi auth login anthropic       # sign in with your Claude account, or add --api-key
+   ```
 
-The terminal shows only files under the folder it was started in, so this is what lets it show the review cards and the report: the results land in `outputs/pq/` in that folder, never inside your checkout. Started from inside the checkout instead, it can only write the report to `~/.introspection/post-quantum/<repo>/<timestamp>/` for you to open, and says so first. Paths you ask it to skip are recorded in `run.json` and listed in `THREATS.md`. The model is your local Pi configuration's.
+   The first run installs the Recipes extension Pi needs; nothing else is required.
+
+2. Make your own copy of this Recipe (once), in a folder that is not inside a git repository:
+
+   ```bash
+   cd ~/src
+   introspection init post-quantum --template template-post-quantum
+   ```
+
+   `init` copies this template without its history into `~/src/post-quantum`, a repository of its own that you can change, commit and later deploy. Run it outside the repository you want checked: inside a git repository, `init` adds the Recipe to that repository instead. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
+
+3. Run it from inside the repository you want checked:
+
+   ```bash
+   cd ~/src/your-repo
+   introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
+   ```
+
+   `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, open them ready** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
 
 ## Deploy on the platform
 
-1. Deploy your own copy: a repository of yours holding this Recipe, which the Operator can create for you. In its `.introspection/post-quantum.yaml`, grant the repositories to check:
+Sign up, then connect GitHub to your organization, so the agent can read the repositories to check and open pull requests on them. In the dashboard, or:
 
-   ```yaml
-   runtime:
-     llm_mode: byok
-     github:
-       repositories:
-         - your-org/your-repo
-       permissions:
-         contents: write # read, for a scan that opens no pull requests
-         pull_requests: write # leave out with contents: read
+```bash
+introspection login
+introspection open --integrations github --wait
+```
+
+The GitHub App must reach every repository you want checked.
+
+### Start the Operator
+
+Ask the Operator, in the dashboard chat or with `introspection operator`:
+
+> Create a new recipe from `template-post-quantum` and deploy it.
+
+Tell it which repositories to check. When the runtime is ready, start a chat on it: "Check my code for post-quantum risks".
+
+### With the CLI
+
+1. Create your own copy of this template, grant it the repository to check, and push it to GitHub:
+
+   ```bash
+   introspection init post-quantum --template template-post-quantum
+   cd post-quantum
+
+   REPO=your-org/your-repo   # the repository to check
+   introspection repositories add "$REPO"
+   sed -i.bak "s#your-org/your-repo#$REPO#" .introspection/post-quantum.yaml && rm .introspection/post-quantum.yaml.bak
+
+   git add -A && git commit -m "chore: check $REPO"
+   git remote add origin git@github.com:${REPO%%/*}/post-quantum.git   # an empty repository you created on GitHub
+   git push -u origin main
    ```
+
+   To check several repositories, add each one and list it under `runtime.github.repositories` in `.introspection/post-quantum.yaml`.
+
+   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
 
-2. Bind the model endpoint:
+   The GitHub App must reach your new repository too: with access to selected repositories only, add it there.
 
-   ```bash
-   introspection bindings credentials create --name ANTHROPIC_API_KEY --from-env ANTHROPIC_API_KEY -r post-quantum
-   introspection bindings endpoints create --kind llm --name anthropic \
-     --endpoint-url https://<model endpoint inside your boundary> \
-     --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
-   ```
-
-   **To use Introspection's managed models instead of your own key,** change that one line in your copy's manifest to `llm_mode: managed` and skip this step: no credential or endpoint is bound. The models in `agents/*.yaml` must then be ones the managed gateway serves. The mode is fixed when a version is built, so it applies from the next version built from your default branch. With it, the agent's model calls, and so the source it reads, go through Introspection's model gateway and not to an endpoint you chose.
+2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
 3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
-4. `introspection check`, then merge to build a version, and start a chat on the runtime: "Check my code for post-quantum risks".
+4. `introspection check`, then `introspection runtimes create` from your copy to create the runtime and its first version. Later versions build from each push to your default branch. Start a chat on the runtime: "Check my code for post-quantum risks".
 
-## Run it from another agent
+## Use your own model endpoint (`llm_mode: byok`)
 
-A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. The gate takes the fix task's `pq.approved` as the approvals, so that task publishes for those areas and no others; whoever may start a task on the runtime vouches for them. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
+Optional. With `llm_mode: managed`, the agent's model calls, and so the source it reads, go through Introspection's model gateway. To send them only to an endpoint you choose, set `llm_mode: byok` in your copy's manifest and bind the endpoint:
+
+```bash
+introspection bindings credentials create --name ANTHROPIC_API_KEY --from-env ANTHROPIC_API_KEY -r post-quantum
+introspection bindings endpoints create --kind llm --name anthropic \
+  --endpoint-url https://<model endpoint inside your boundary> \
+  --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
+```
+
+Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. Set it to a model your endpoint serves, of another family where it serves one, or answer **No, open them ready** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
 
 ## Develop
 
@@ -133,7 +186,7 @@ introspection check    # needs Node.js 24
 - **Run end to end so far:** in a staging sandbox on Introspection's managed models, against a small sample repository; and on one machine with the person's own model key, against one real codebase. **Not yet run:** on a customer's own data plane, with a customer's model endpoint bound on the platform, from another agent, or on a codebase its authors did not write.
 - The scanner finds places to read. It misses algorithms a library picks by default, configuration generated at build time, and anything outside the tree, which is why the readers and the local run exist.
 - Without live observation, a finding says what the code does, not what a deployment runs.
-- A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete.
+- A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete. With **No, open them ready**, no verifier runs: the pull request has passed only the lead's own checks until your review tools read it.
 
 ## Credits
 

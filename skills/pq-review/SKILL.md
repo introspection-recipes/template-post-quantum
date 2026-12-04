@@ -9,6 +9,8 @@ The person decides which areas become pull requests. They approve an outcome, ne
 
 ## 1. Group the findings into areas
 
+**First, what is already in flight.** List the open pull requests and the files each one changes (`gh pr list --state open --json number,title,headRefName,files`). A finding whose places an open pull request already changes is not a new area: the card for its area says "Already proposed in #N", its `kind` is `human_task`, and `you_do` is reviewing that pull request. Never offer a change that would conflict with an open pull request.
+
 An area is one change: one pull request, one task for a person, or one thing to wait for. Group findings that the same change fixes, such as every listener reading one TLS setting, or a token's issuer and its verifiers. At most **eight** areas, ordered by their highest band:
 
 - Start from the top of the ranking and stop at eight. A finding with no area stays in `THREATS.md`.
@@ -35,7 +37,7 @@ Write `$OUT/areas.json`:
 ]
 ```
 
-`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing.
+`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing. `verify` says what will be checked after approval; nothing in it is run now.
 
 ## 2. Write the cards
 
@@ -59,10 +61,17 @@ Record each decision in `$OUT/decisions.json`, keyed by area id:
 - **Changes requested**: revise the area as the comment says, write the cards again, and review only the revised cards once more. A second request for changes on the same area leaves it out, recorded as `changes_requested`.
 - **Not reviewed**, or the review cancelled: no change for that area.
 
+**The independent review.** When the person has answered the cards and approved at least one area of kind `pull_request`, ask one more question, `ask_user_question` on its own in a turn, with `header` "Review" and the question "Would you like a different model to review the pull requests before they're marked ready?". Two options:
+
+- `label` "Yes, review first", `description` "GPT-6.2 Astra reviews each draft and fixes are made before it's marked ready."
+- `label` "No, open them ready", `description` "Each pull request opens ready for review, for teams whose own review tools pick it up once it's ready."
+
+Record the answer at the top of `decisions.json` as `"independent_review": true` or `false`. An answer in the person's own words decides it the same way; when it is unclear, take `true`. With no approved `pull_request` area, do not ask, and leave it out.
+
 **Report only.** When the person asked for the report and no changes, skip the review: record every area `pending`, end with `show_artifact` on `$OUT/THREATS.md`, and say the cards are there for whenever they want fixes.
 
-**Delegated.** `review_artifacts` declines in a delegated run. Write `decisions.json` with every area `pending`, run `pq-fix`'s summary step, and end: the agent that started the task shows the same cards to its person and starts a fix task with the areas they approved, in the task metadata as `"pq": {"approved": ["A1", "A3"]}`. A run started that way treats those areas as approved and asks nothing.
+**Delegated.** `review_artifacts` declines when no one can answer. Write `decisions.json` with every area `pending`, run `pq-fix`'s summary step, and end. Nothing is fixed without a person's answer to the review.
 
 ## Done when
 
-`areas.json` and the cards pass `cards.mjs`, and `decisions.json` holds a decision for every area. Next is `pq-fix` for the approved areas; with none approved, its summary step only.
+`areas.json` and the cards pass `cards.mjs`, and `decisions.json` holds a decision for every area and, when a `pull_request` area is approved, the person's answer on the independent review. Next is `pq-fix` for the approved areas; with none approved, its summary step only.
