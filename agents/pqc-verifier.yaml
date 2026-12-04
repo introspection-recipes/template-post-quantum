@@ -11,7 +11,7 @@ tools:
   - ls
   - write
 skills:
-  - pq-targets
+  - post-quantum-targets
 system_instructions:
   mode: append
   content: |

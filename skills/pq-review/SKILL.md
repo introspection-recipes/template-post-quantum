@@ -16,7 +16,7 @@ An area is one change: one pull request, one task for a person, or one thing to 
 - Start from the top of the ranking and stop at eight. A finding with no area stays in `THREATS.md`.
 - A `high` finding always has an area, even when its fix is a person's task or a wait.
 - Leave out `info` findings: they are already hybrid or post-quantum.
-- Prefer an area a pull request can deliver over one that waits, inside a band. Internal systems are where post-quantum authentication ships today (`pq-targets`, Internal systems first): an `internal` area that moves tokens to ML-DSA-65, certificates to an ML-DSA private CA, or key exchange to `X25519MLKEM768` comes before a `partner` or `public` area of the same band.
+- Prefer an area a pull request can deliver over one that waits, inside a band. Internal systems are where post-quantum authentication ships today (`post-quantum-targets`, Internal systems first): an `internal` area that moves tokens to ML-DSA-65, certificates to an ML-DSA private CA, or key exchange to `X25519MLKEM768` comes before a `partner` or `public` area of the same band.
 - One transition step per area: moving a `SecurityPolicy` to `extAuth` with the same keys is one area, publishing the ML-DSA key and switching issuers are later ones. Say on the card which step it is and what comes next.
 
 Write `$OUT/areas.json`:
@@ -37,7 +37,7 @@ Write `$OUT/areas.json`:
 ]
 ```
 
-`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`pq-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing. `verify` says what will be checked after approval; nothing in it is run now.
+`title` is the outcome in the person's words, not the mechanism. For a `pull_request` area, `keeps` names the switch that keeps the classical algorithm working beside the new one, its default, and what the later change that removes the classical algorithm waits for (`post-quantum-targets`, Transition window). `kind` is `pull_request`, `human_task` or `wait`. `you_do` is empty when nothing is left to a person beyond reviewing. `verify` says what will be checked after approval; nothing in it is run now.
 
 ## 2. Write the cards
 
