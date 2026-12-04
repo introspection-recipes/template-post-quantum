@@ -52,6 +52,7 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 | TLS key exchange | Hybrid group `X25519MLKEM768` offered first, classical groups kept | TLS 1.3 is on; the TLS library or proxy offers the group (OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, Envoy 1.33+ through `ecdh_curves`); no pinned curve list removes it |
 | Outbound TLS client | Same group, usually by upgrading the runtime and removing a pinned curve list | The runtime's default already offers it: then no change |
 | SSH key exchange | `mlkem768x25519-sha256` (OpenSSH 9.9+) or `sntrup761x25519-sha512` (8.5+) first in `KexAlgorithms` | The OpenSSH version; host and user keys stay classical for now |
+| WireGuard tunnels (wg-quick, Kubernetes CNI encryption, mesh VPNs) | A per-peer `PresharedKey` that a post-quantum key exchange rotates: [WireGuard](#wireguard-tunnels) | Who runs each peer; whether a `PresharedKey` is set and how it is distributed |
 | Tokens verified at an Envoy proxy or Envoy Gateway (JWT RS256) | ML-DSA-65 tokens through `envoy-jwt-authz`: [Internal tokens](#internal-tokens-at-an-envoy-proxy) | Every issuer and verifier is the organization's own |
 | Internal TLS certificates from cert-manager (ECDSA, RSA, Ed25519) | ML-DSA-65 certificates from a private CA: [Internal certificates](#internal-certificates-from-cert-manager) | Both ends of every connection authenticate ML-DSA in TLS |
 | Other signed tokens (JWT, SAML, OIDC) | Algorithm and key set configurable; verifiers accept the new algorithm first; then the issuer switches; the old key retires after the longest token lifetime | The token library supports ML-DSA; otherwise `wait`, and make the algorithm configurable now |
@@ -107,6 +108,17 @@ spec:
 ### Internal key exchange at Envoy
 
 Add `X25519MLKEM768` first to `ecdh_curves` (an Envoy Gateway `EnvoyProxy` or `ClientTrafficPolicy` sets the same list), keeping the classical curves after it, on Envoy 1.33 or later. Some lists are pinned on purpose: a list kept short for a peer serving TLS 1.2 with ECDSA keeps those entries and gains the hybrid in front. Check with one handshake against a local Envoy, with a client offering the hybrid and one not.
+
+### WireGuard tunnels
+
+WireGuard's handshake is Noise IK over X25519, with no algorithm negotiation: a tunnel recorded today can be decrypted once X25519 falls (`harvest_now_decrypt_later`, role `key_exchange`). Its one post-quantum lever is the optional per-peer `PresharedKey`, a 256-bit symmetric secret mixed into every handshake. A recording is safe as long as that key never crossed the network under classical cryptography.
+
+- **A `PresharedKey` already set** is a finding only for how it was distributed: written once by hand or by configuration management that runs over TLS with a hybrid group, it holds; sent over a classical channel, it gives no protection. Band it by that, and record a key that never rotates.
+- **Internal tunnels** (site-to-site, node-to-node, bastions): propose **Rosenpass** beside the existing WireGuard. It runs a post-quantum key exchange (ML-KEM and Classic McEliece) between the peers and rotates their `PresharedKey` every two minutes. Stock WireGuard keeps running, nothing on the wire changes for it, and a peer without Rosenpass keeps working classically. Target `enable_hybrid`; the pull request adds the Rosenpass service and keys beside each peer's configuration. Read its documentation at task time for the version and the key distribution steps.
+- **Kubernetes CNI encryption** (Cilium `encryption.type: wireguard`, Calico `wireguardEnabled`): the CNI manages the keys and offers no `PresharedKey` or post-quantum option, so this is `wait`. Name it in `trusted_by` as protecting pod-to-pod traffic, and note any mTLS layer above it with a hybrid group as what actually covers that traffic.
+- **Hosted mesh VPNs** (Tailscale, NetBird and similar): the provider runs the handshake. `wait`, or a `human_task` to ask the vendor.
+- **Post-quantum WireGuard forks**, such as [DyberVPN](https://github.com/dyber-pqc/DyberVPN) (ML-KEM-768 with X25519, ML-DSA-65 authentication in its `pqonly` mode, from BoringTun): a different handshake that stock WireGuard peers cannot complete, a new TOML configuration, and new code with no published audit. Replacing the VPN is a `human_task` for the person to evaluate, never a pull request. Mention it beside the Rosenpass option, not instead of it.
+- **Static keys.** WireGuard's static X25519 keys also authenticate peers. Breaking one later lets an attacker impersonate a peer only once they can solve X25519 in real time, so this ranks below the recording threat; a `PresharedKey` covers it too.
 
 ## Never
 

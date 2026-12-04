@@ -48,13 +48,24 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 | Path the code could take | How it stays in |
 | --- | --- |
-| On their own machine | `introspection local --work-dir <checkout>` runs the Recipe against a local checkout. Nothing is cloned, and the results go to `~/.introspection/post-quantum/`. |
+| On their own machine | `introspection local --work-dir <this Recipe>`, run from inside their checkout, checks that checkout. Nothing is cloned, and the results go to `~/.introspection/post-quantum/`. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
 | Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
 | GitHub | The code already lives there (or on GitHub Enterprise Server inside the firewall). The agent reads it and writes only `pq/*` branches and pull requests, which describe their change and never the findings. |
 | The results | Only in the output directory, outside the checkout: the task's output files on the platform, or the local folder above. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
 | Web and live systems | None. No web research and no probes of the organization's running systems: findings are `code` or `local_run`, never `live`. |
+
+## Run it on your own machine
+
+Start in the checkout to check and point `--work-dir` at this Recipe. Pi runs in the directory you start it from, and the Recipe is found from `--work-dir`:
+
+```bash
+cd ~/src/your-repo
+introspection local --work-dir ~/src/recipe-post-quantum -- "Check this repository for post-quantum risks. Skip apps/legacy-vpn."
+```
+
+Naming a path in the prompt also works from anywhere ("Check ~/src/your-repo"). Paths you ask it to skip are recorded in `run.json` and listed in `THREATS.md`. The model is your local Pi configuration's, and the results land in `~/.introspection/post-quantum/<repo>/<timestamp>/`.
 
 ## Deploy on the platform
 

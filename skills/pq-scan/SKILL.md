@@ -10,7 +10,7 @@ The scan changes nothing in the repository. It reads, runs the code locally wher
 ## 1. Map the code
 
 ```sh
-node "<this skill's directory>/scan.mjs" "$CHECKOUT" --out "$OUT/candidates.json"
+node "<this skill's directory>/scan.mjs" "$CHECKOUT" --out "$OUT/candidates.json" [--exclude <prefix> ...]
 ```
 
 The scanner lists places to read, by path, line and pattern; it never copies a line, and it skips files that usually hold secrets and any file containing a private key. A candidate is never a finding. It misses algorithms chosen by a library default, configuration generated at build time, and anything outside the tree, so a quiet scan proves nothing.
@@ -19,11 +19,11 @@ From `counts.by_top_directory` and the repository's layout, list the product's o
 
 ## 2. Read the six areas
 
-Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the modules it owns (split modules among areas 1 to 3 by topic so each is read once), `$OUT/notes/<area>.md` as its notes file, and the paths it must not open (the scanner's `skipped` list). Without the subagent tool, read the areas yourself, in order, and say so in the report.
+Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the modules it owns (split modules among areas 1 to 3 by topic so each is read once), `$OUT/notes/<area>.md` as its notes file, and the paths it must not open (the scanner's `skipped` list and `run.json`'s `exclude`). Without the subagent tool, read the areas yourself, in order, and say so in the report.
 
 1. **Keys and signing.** Every key pair the code generates, loads or publishes, and everything it signs or encrypts to a public key: algorithm and size, where the private key lives, how a verifier selects and trusts the key, whether two keys can be valid at once.
 2. **Protocols and tokens.** Each sign-in method, token type, integration and feature that uses public keys, including legacy and compatibility paths, and which key types each accepts.
-3. **Transport.** Every listener and outbound connection: who sets the TLS or SSH version, key-exchange groups and trust store, and to what. Every option that skips certificate checks or removes a hybrid group.
+3. **Transport.** Every listener and outbound connection: who sets the TLS or SSH version, key-exchange groups and trust store, and to what. Every VPN or tunnel: WireGuard configurations and the code that writes them, CNI encryption settings, whether each peer has a `PresharedKey` and how it reaches the peer. Every option that skips certificate checks or removes a hybrid group.
 4. **Dependencies.** The libraries that connect, authenticate, sign or encrypt for the product, read at the version the lockfile pins: what they negotiate by default, and whether that version offers a hybrid or post-quantum option.
 5. **Build, release and deployment.** CI and release workflows, image definitions, infrastructure as code, Helm charts and proxy configuration (Envoy, Envoy Gateway, nginx, ingress): package and artifact signing, deploy keys, cert-manager `Certificate` and `Issuer` key algorithms, `SecurityPolicy` `jwt` blocks and the issuers and key sets they trust, `ecdh_curves`, KMS key specs, and the TLS settings a deployment puts in front of the product.
 6. **Shipped extras.** Client libraries, command-line tools, browser code, maintenance commands (backup, export, key generation), and the example configuration in the docs compared with the code.
@@ -72,7 +72,7 @@ Fix every error it reports. Then re-open the cited line of the top ten findings 
 
 ## 4. Write the threats
 
-`$OUT/THREATS.md`, short: one paragraph on the repository's posture; the ranked list as a table (id, band, title, role, threat, confirmed or not); detail only for `high` findings and the top ten, each with what an attacker gains, from when, and for how long; then what was not covered and why (areas skipped, the scanner's limits, no live observation). It names places by path and line and never quotes code.
+`$OUT/THREATS.md`, short: one paragraph on the repository's posture; the ranked list as a table (id, band, title, role, threat, confirmed or not); detail only for `high` findings and the top ten, each with what an attacker gains, from when, and for how long; then what was not covered and why (the paths `run.json` excludes, areas skipped, the scanner's limits, no live observation). It names places by path and line and never quotes code.
 
 ## Done when
 

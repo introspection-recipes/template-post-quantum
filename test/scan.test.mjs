@@ -52,3 +52,26 @@ test("skips secret files and files holding a private key, recording only where",
   assert.deepEqual(result.candidates.map((c) => c.path), ["ok.ts"]);
   assert.ok(!JSON.stringify(result).includes("not-a-real-key"));
 });
+
+test("finds WireGuard configs and in-cluster WireGuard encryption", () => {
+  const result = scan(SAMPLE);
+  const wg = at(result, "deploy/wg0.conf").filter((c) => c.pattern === "wireguard").map((c) => c.line);
+  assert.deepEqual(wg, [1, 4, 6, 7, 8]);
+  assert.ok(at(result, "deploy/cilium-values.yaml").some((c) => c.pattern === "wireguard" && c.line === 5));
+});
+
+test("skips a WireGuard config that holds a private key", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pq-scan-"));
+  fs.writeFileSync(path.join(dir, "wg1.conf"), `[Interface]\nPrivateKey = ${"A".repeat(43)}=\nListenPort = 51820\n`);
+  const result = scan(dir);
+  assert.deepEqual(result.skipped.private_key_material, [{ path: "wg1.conf", line: 2 }]);
+  assert.equal(result.candidates.length, 0);
+});
+
+test("leaves out excluded path prefixes and records them", () => {
+  const result = scan(SAMPLE, { exclude: ["./deploy/", "src/auth/tokens.ts"] });
+  assert.deepEqual(result.excluded, ["deploy", "src/auth/tokens.ts"]);
+  assert.ok(result.candidates.every((c) => !c.path.startsWith("deploy/") && c.path !== "src/auth/tokens.ts"));
+  assert.ok(result.candidates.some((c) => c.path === "src/exports/envelope.ts"));
+  assert.throws(() => scan(SAMPLE, { exclude: ["../elsewhere"] }), /relative to the repository/);
+});

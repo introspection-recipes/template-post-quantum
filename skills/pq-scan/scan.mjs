@@ -4,7 +4,7 @@
 // path, line and pattern only, never the text of a line, so its output holds
 // no source and no secret.
 //
-// Usage: scan.mjs <repo-dir> --out <candidates.json>
+// Usage: scan.mjs <repo-dir> --out <candidates.json> [--exclude <path-prefix> ...]
 
 import fs from "node:fs";
 import path from "node:path";
@@ -56,15 +56,18 @@ export const PATTERNS = [
     re: /^\s*algorithm:\s*(RSA|ECDSA|Ed25519|MLDSA)\b|private-key-algorithm/ },
   { id: "envoy-jwt", family: "JWT", role: "signature",
     re: /jwt_authn|remote_jwks|local_jwks|remoteJWKS|localJWKS|^\s*jwt:\s*$/ },
+  { id: "wireguard", family: "WIREGUARD", role: "key_exchange",
+    re: /\bwireguard\b|wg-quick|\bwg\s+(genkey|pubkey|set|setconf|syncconf)\b|^\s*\[(Interface|Peer)\]\s*$|^\s*(PublicKey|PresharedKey|AllowedIPs)\s*=|wireguardEnabled|encryption\.type:\s*wireguard/i },
   { id: "kms", family: "KMS", role: "unknown",
     re: /customer_master_key_spec|key_spec|KeySpec|ASYMMETRIC_(SIGN|DECRYPT)|RSA_SIGN_|RSA_DECRYPT_|EC_SIGN_|key_usage\s*=\s*"SIGN_VERIFY"/ },
   { id: "artifact-signing", family: "SIGNING", role: "signature",
     re: /\bcosign\b|sigstore|minisign|signify|notation sign|jarsigner|apksigner|signtool|codesign|gpg\s+--(detach-)?sign|rpmsign|debsign/ },
   { id: "pq", family: "PQ", role: "unknown", pq: true,
-    re: /ML-?KEM|mlkem|ML-?DSA|mldsa|SLH-?DSA|slhdsa|X25519MLKEM768|X25519Kyber768|kyber|dilithium|sntrup761|liboqs|\boqs\b|falcon-?(512|1024)/i },
+    re: /ML-?KEM|mlkem|ML-?DSA|mldsa|SLH-?DSA|slhdsa|X25519MLKEM768|X25519Kyber768|kyber|dilithium|sntrup761|liboqs|\boqs\b|falcon-?(512|1024)|rosenpass|dybervpn|pq_public_key|pq_private_key/i },
 ];
 
-const PRIVATE_KEY_MARKER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
+// A PEM private key, or a WireGuard private key in a wg-quick config.
+const PRIVATE_KEY_MARKER = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|^\s*PrivateKey\s*=\s*[A-Za-z0-9+/]{42,43}=\s*$/;
 
 function isSecretFile(name) {
   return SECRET_FILE.some((re) => re.test(name));
@@ -76,24 +79,39 @@ function isBinary(buffer) {
   return false;
 }
 
-function* walk(root, dir = root) {
+function normalizeExclude(prefix) {
+  const clean = prefix.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "");
+  if (!clean || clean.startsWith("/") || clean.split("/").includes("..")) {
+    throw new Error(`--exclude ${JSON.stringify(prefix)}: give a path relative to the repository, without ..`);
+  }
+  return clean;
+}
+
+function isExcluded(rel, excludes) {
+  return excludes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
+}
+
+function* walk(root, excludes, dir = root) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) continue;
+    const rel = path.relative(root, full).split(path.sep).join("/");
+    if (isExcluded(rel, excludes)) continue;
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) yield* walk(root, full);
+      if (!SKIP_DIRS.has(entry.name)) yield* walk(root, excludes, full);
     } else if (entry.isFile()) {
-      yield path.relative(root, full).split(path.sep).join("/");
+      yield rel;
     }
   }
 }
 
-export function scan(root) {
+export function scan(root, { exclude = [] } = {}) {
+  const excludes = exclude.map(normalizeExclude);
   const candidates = [];
   const skipped = { secret_files: [], private_key_material: [], too_large: 0, binary: 0 };
   let filesScanned = 0;
 
-  for (const rel of walk(root)) {
+  for (const rel of walk(root, excludes)) {
     const name = path.basename(rel);
     if (isSecretFile(name)) {
       skipped.secret_files.push(rel);
@@ -145,6 +163,7 @@ export function scan(root) {
   return {
     schema: "pq-candidates/1",
     files_scanned: filesScanned,
+    excluded: excludes,
     counts: { by_pattern: byPattern, by_top_directory: byDirectory },
     skipped,
     candidates,
@@ -155,10 +174,14 @@ function main(argv) {
   const root = argv[0];
   const outIndex = argv.indexOf("--out");
   if (!root || outIndex < 0 || !argv[outIndex + 1]) {
-    process.stderr.write("usage: scan.mjs <repo-dir> --out <candidates.json>\n");
+    process.stderr.write("usage: scan.mjs <repo-dir> --out <candidates.json> [--exclude <path-prefix> ...]\n");
     return 2;
   }
-  const result = scan(path.resolve(root));
+  const exclude = [];
+  argv.forEach((arg, i) => {
+    if (arg === "--exclude" && argv[i + 1]) exclude.push(argv[i + 1]);
+  });
+  const result = scan(path.resolve(root), { exclude });
   fs.mkdirSync(path.dirname(argv[outIndex + 1]), { recursive: true });
   fs.writeFileSync(argv[outIndex + 1], `${JSON.stringify(result, null, 2)}\n`);
   const nonTest = result.candidates.filter((c) => !c.test).length;

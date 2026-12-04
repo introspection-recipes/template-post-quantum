@@ -1,0 +1,5 @@
+cluster:
+  name: internal
+encryption:
+  enabled: true
+  type: wireguard

@@ -11,11 +11,14 @@ Find the one repository to check, get a checkout of it at a known commit, and se
 
 In this order, and stop at the first that applies:
 
-1. **A local run.** The working directory is inside a Git checkout (`git rev-parse --show-toplevel` succeeds) and it is not this Recipe's own directory: that is the code. This is how a customer runs the check on their own machine, behind their firewall, with `introspection local --work-dir <their checkout>`.
-2. **A checkout the task asked for.** One directory under `/workspace/repos/`: that is the code. More than one: ask which, with `ask_user_question`, one option per directory.
-3. **A repository this runtime is granted.** The session's repositories list the ones it may clone. One: clone it. Several: ask which, one option each, plus the person's own answer. Clone with `git clone https://github.com/<owner>/<name> /workspace/repos/<name>`; `git` authenticates with a short-lived token for a granted repository.
+1. **A path the person named.** The prompt names a local directory to check: use it if it is a Git checkout, and say so if it is not.
+2. **A local run.** The working directory is inside a Git checkout (`git rev-parse --show-toplevel` succeeds) and it is not this Recipe's own directory: that is the code. This is how a customer runs the check on their own machine, behind their firewall, with `introspection local --work-dir <this Recipe>` started from inside their checkout.
+3. **A checkout the task asked for.** One directory under `/workspace/repos/`: that is the code. More than one: ask which, with `ask_user_question`, one option per directory.
+4. **A repository this runtime is granted.** The session's repositories list the ones it may clone. One: clone it. Several: ask which, one option each, plus the person's own answer. Clone with `git clone https://github.com/<owner>/<name> /workspace/repos/<name>`; `git` authenticates with a short-lived token for a granted repository.
 
 Then record the commit: `git -C <checkout> rev-parse HEAD`. Every finding cites this commit.
+
+**Paths to leave out.** When the person names paths not to check ("skip the Fly provisioning code"), turn each into a repository-relative path prefix, record them as `exclude` in `run.json`, and pass each to the scanner as `--exclude`. Findings never cite an excluded path, and `THREATS.md` lists what was left out.
 
 ## 2. Otherwise, ask the person to connect it
 
@@ -45,7 +48,7 @@ On a host without `introspection_open`, give the same steps as the commands `int
 Write `$OUT/run.json`:
 
 ```json
-{ "repository": "owner/name", "commit": "<sha>", "checkout": "<absolute path>", "mode": "interactive", "run_status": "in_progress" }
+{ "repository": "owner/name", "commit": "<sha>", "checkout": "<absolute path>", "exclude": [], "mode": "interactive", "run_status": "in_progress" }
 ```
 
 `mode` is `interactive` when a person can answer in this session, and `delegated` when the task came from another agent or has no one to answer (the task's metadata says `"pq": {"mode": "delegated"}`, or the first interactive tool call is declined). A delegated run never asks: where a step would ask, it records the question in `run.json` as `"pending"` and carries on with the default.
