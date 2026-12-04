@@ -28,6 +28,8 @@ test("counts by band and reports each area's decision and outcome", () => {
   });
   const summary = summarize(dir);
   assert.deepEqual(summary.counts, { high: 0, medium: 1, low: 1, info: 1, unverified: 1 });
+  assert.equal(summary.round, 1);
+  assert.deepEqual(summary.held, { P0: 0, P1: 0, P2: 0 });
   assert.deepEqual(summary.areas, [
     { id: "A1", title: area().title, band: "medium", kind: "pull_request", findings: 2, decision: "approved", outcome: "pr_open", pull_request: "https://github.com/acme/api/pull/7", verifier: "pass" },
   ]);

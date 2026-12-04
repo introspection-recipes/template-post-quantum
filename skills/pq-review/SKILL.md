@@ -1,6 +1,6 @@
 ---
 name: pq-review
-description: "Third step of a post-quantum check: group the findings into at most eight areas to improve, each one change a person can approve, write a review card for each, and ask the person with review_artifacts which to turn into pull requests."
+description: "Third step of a post-quantum check: group the findings into at most eight areas to improve a round, P0 and P1 first, each one change a person can approve, write a review card for each, and ask the person with review_artifacts which to turn into pull requests."
 ---
 
 # Post-quantum: choose what to fix
@@ -11,9 +11,10 @@ The person decides which areas become pull requests. They approve an outcome, ne
 
 **First, what is already in flight.** List the open pull requests and the files each one changes (`gh pr list --state open --json number,title,headRefName,files`). A finding whose places an open pull request already changes is not a new area: the card for its area says "Already proposed in #N", its `kind` is `human_task`, and `you_do` is reviewing that pull request. Never offer a change that would conflict with an open pull request.
 
-An area is one change: one pull request, one task for a person, or one thing to wait for. Group findings that the same change fixes, such as every listener reading one TLS setting, or a token's issuer and its verifiers. At most **eight** areas, ordered by their highest band:
+An area is one change: one pull request, one task for a person, or one thing to wait for. Group only findings one change fixes, such as every listener reading one TLS setting, or a token's issuer and its verifiers. A round offers at most **eight** areas, ordered by their highest band. The cards name bands as priorities: `high` is P0, `medium` P1, `low` P2.
 
-- Start from the top of the ranking and stop at eight. A finding with no area stays in `THREATS.md`.
+- **The first round offers P0 and P1 only.** Start from the top of the ranking and stop at eight; never fill a slot with a P2, so a round with five P0 and P1 areas has five cards. What is left stays in `THREATS.md` and is held for a later round, not dropped.
+- **A later round** (`round` in `run.json` above 1) offers the next eight from the held findings, P1 before P2, and never a finding an earlier round offered (`rounds/<n>/areas.json`) or one marked `resolved`. Area ids continue from the last round's (`A9` after `A8`), so a branch or approval from an earlier round is never reused.
 - A `high` finding always has an area, even when its fix is a person's task or a wait.
 - Leave out `info` findings: they are already hybrid or post-quantum.
 - Prefer an area a pull request can deliver over one that waits, inside a band. Internal systems are where post-quantum authentication ships today (`pq-targets`, Internal systems first): an `internal` area that moves tokens to ML-DSA-65, certificates to an ML-DSA private CA, or key exchange to `X25519MLKEM768` comes before a `partner` or `public` area of the same band.
@@ -45,11 +46,11 @@ Write `$OUT/areas.json`:
 node "<this skill's directory>/cards.mjs" "$OUT"
 ```
 
-It checks `areas.json` against `findings.json` (at most eight areas, each finding in at most one, ordered by band, no `info` finding) and writes one card per area to `$OUT/cards/`, with `cards/index.json` listing each card's path and label. Fix every error it reports and run it again.
+It checks `areas.json` against `findings.json` (at most eight areas, each finding in at most one, ordered by band, no `info` finding, no P2 in the first round, nothing an earlier round offered) and writes one card per area to `$OUT/cards/`, with `cards/index.json` listing each card's path and label. Fix every error it reports and run it again.
 
 ## 3. Ask the person
 
-**Interactive.** Call `review_artifacts` with `title` "Post-quantum: what should I fix?" and `items` from `cards/index.json`, in that order. Before it, one sentence in your reply: how many findings, how many are high, and that approving a card asks for a pull request, or for the steps for a person, and that nothing is merged.
+**Interactive.** Call `review_artifacts` with `title` "Post-quantum: what should I fix?" and `items` from `cards/index.json`, in that order. Before it, in your reply: how many findings, as P0, P1 and P2; how many are on these cards and how many are held for a later round, from `node "<this skill's directory>/cards.mjs" "$OUT" --held`; and that approving a card asks for a pull request, or for the steps for a person, and that nothing is merged.
 
 Record each decision in `$OUT/decisions.json`, keyed by area id:
 

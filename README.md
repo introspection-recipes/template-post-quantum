@@ -55,7 +55,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `agents/pqc-verifier.yaml` | Checks a change it did not write, in its own worktree, and tries to show it fails |
 | `skills/pq-connect` | Find or connect the code; set up the output where git never tracks it |
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
-| `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
+| `skills/pq-review` | Grouping into at most eight areas a round (P0 and P1 first; running again offers what was held), and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
