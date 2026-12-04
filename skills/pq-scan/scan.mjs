@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const SKIP_DIRS = new Set([
   ".git", "node_modules", "vendor", "third_party", "dist", "build", "target",
-  ".venv", "venv", "__pycache__", ".next", ".turbo", "coverage", ".terraform",
+  ".venv", "venv", "__pycache__", ".next", ".turbo", "coverage", ".terraform", ".pq",
 ]);
 
 // Files that usually hold secrets are never opened.

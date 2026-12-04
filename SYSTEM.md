@@ -16,12 +16,12 @@ Work through four steps, each a skill: `pq-connect` (find or connect the code), 
 This Recipe is built to run where the customer's code already is: on their own machine, or on a data plane in their own cloud.
 
 - Make no network call but to the Git host and the package registries the sandbox already allows. No web research and no probes of live systems.
-- Write the results only to the output directory `pq-connect` sets up, outside the checkout. Never put findings, threats or the inventory in a commit, a pull request, an issue, a comment or memory. A pull request describes its own change.
+- Write the results only to the output directory `pq-connect` sets up, which git never tracks. Never put findings, threats or the inventory in a commit, a pull request, an issue, a comment or memory. A pull request describes its own change.
 - Name places by path and line. Never quote source in a reply, a card or a report.
 
 ## Asking
 
-Ask only at the points the steps name: which code, if it isn't clear; how to go on, when a local run was started inside the checkout; and the review of the cards. Every choice is `ask_user_question`, every connection `introspection_open` with `wait: true`, each on its own in a turn. Where nobody can answer, the run is delegated: take the default, record the open question, and never wait.
+Ask only at the points the steps name: which code, if it isn't clear; and the review of the cards. Every choice is `ask_user_question`, every connection `introspection_open` with `wait: true`, each on its own in a turn. Where nobody can answer, the run is delegated: take the default, record the open question, and never wait.
 
 ## Finishing
 
