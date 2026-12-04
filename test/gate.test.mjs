@@ -219,10 +219,10 @@ test("text that mentions a command is not a command", () => {
   assert.equal(bash(gate, `cd ${WT} && git commit -m "fix: rotate; do git push origin main later (see gh pr merge)"`), null);
   assert.equal(bash(gate, `echo "next: git push origin main"`), null);
   assert.match(bash(gate, `echo "$(git push origin main)"`), /A push names only/);
-  assert.match(bash(gate, `cat <<X\n$(git push origin main)\nX`), /A push names only/);
+  assert.match(bash(gate, `cat <<X\n$(git push origin main)\nX`), /A heredoc the shell expands mentions git or gh/);
 });
 
-test("a command handed to a shell or a wrapper is still read", () => {
+test("a command behind a wrapper is read, and one handed to a shell as text is refused", () => {
   const gate = lead();
   for (const command of [
     `bash -c "git push origin main"`,
@@ -238,10 +238,10 @@ test("a command handed to a shell or a wrapper is still read", () => {
     `true && git push origin main`,
     `false || git push origin main`,
   ]) {
-    assert.match(bash(gate, command), /A push names only/, command);
+    assert.match(bash(gate, command), /A push names only|names a shell or a script/, command);
   }
-  assert.match(bash(gate, `bash -c "gh pr merge 3"`), /Nothing is merged/);
-  assert.match(bash(gate, `sh -c 'git reset --hard'`), /never in the person's checkout/);
+  assert.match(bash(gate, `bash -c "gh pr merge 3"`), /names a shell or a script/);
+  assert.match(bash(gate, `sh -c 'git reset --hard'`), /names a shell or a script/);
 });
 
 test("a fix task's approvals come from its own metadata", () => {
@@ -321,7 +321,7 @@ test("a command is read wherever it stands", () => {
     "git push \\\n  origin main",
     "bash <<EOF\ngit push origin main\nEOF",
   ]) {
-    assert.match(bash(gate, command), /A push names only/, command);
+    assert.match(bash(gate, command), /A push names only|names a shell or a script/, command);
   }
   assert.match(bash(gate, "if gh pr merge 3; then :; fi"), /Nothing is merged/);
   assert.match(bash(gate, "gh 2>/dev/null pr merge 3"), /Nothing is merged/);
@@ -355,15 +355,15 @@ test("the directory is followed through popd, cd - and a subshell", () => {
     `cd ${WT}; cd; git reset --hard`,
     `sh -c "cd ${WT} && git status"; git reset --hard`,
   ]) {
-    assert.match(bash(gate, command), /never in the person's checkout/, command);
+    assert.match(bash(gate, command), /never in the person's checkout|names a shell or a script/, command);
   }
   assert.equal(bash(gate, `pushd ${CHECKOUT}; popd; cd ${WT}; git reset --hard`, OUT), null);
   assert.equal(bash(gate, `cd ${CHECKOUT}; (cd ${WT} && git add -A && git commit -m x)`), null);
   assert.equal(bash(gate, `cd ${WT}; cd ${CHECKOUT}; cd -; git add -A`), null);
 });
 
-test("text handed to a shell is read as commands", () => {
-  const gate = lead();
+test("text that could reach a shell and names git or gh is refused, never read", () => {
+  const gate = lead([card("a1")]);
   for (const command of [
     "echo 'git push origin main' | bash",
     "printf '%s\\n' 'git push origin main' | sh",
@@ -380,29 +380,39 @@ test("text handed to a shell is read as commands", () => {
     "echo 'git push origin main' | fish",
     "printf 'true\\ngit push origin main\\n' | bash",
     "printf '#!/bin/sh\\ngit push origin main\\n' > x.sh; chmod +x x.sh; ./x.sh",
+    `printf 'git -C ${WT} add -A\\ngit reset --hard\\n' | bash`,
+    `echo -e 'git -C ${WT} status\\ngit reset --hard' | bash`,
+    "echo 'gh auth logout' | bash",
+    // An approved push is refused this way too: the text is not read at all.
+    "bash -c 'git push -u origin pq/a1'",
+    `bash <<'EOF'\ncd ${WT}\ngit add -A\nEOF`,
   ]) {
-    assert.match(bash(gate, command), /A push names only/, command);
+    assert.match(bash(gate, command), /names a shell or a script/, command);
   }
-  assert.match(bash(gate, "echo 'git reset --hard' | bash"), /never in the person's checkout/);
-  assert.match(bash(gate, "echo 'gh auth logout' | bash"), /gh auth logout is refused/);
   const helper = createGate({ lead: false });
-  assert.match(bash(helper, `echo 'git -C ${OUT}/worktrees/v commit -m x' | bash`), /Only the lead commits/);
-  assert.match(bash(helper, `bash <<< 'git -C ${OUT}/worktrees/v commit -m x'`), /Only the lead commits/);
+  assert.match(bash(helper, `echo 'git -C ${OUT}/worktrees/v commit -m x' | bash`), /names a shell or a script/);
   // No shell is named, so quoted text stays text.
   assert.equal(bash(gate, `echo 'git push origin main' | tee ${OUT}/remediation/a2.md`), null);
-  assert.equal(bash(gate, `bash scripts/build.sh && npm test && git status --short`), null);
-  assert.equal(bash(gate, `ls ./src a.b && cat ./notes.md && grep -rn 'git stash' docs`), null);
-  // A `.` that is an argument names no shell.
   assert.equal(bash(gate, `grep -rn 'git reset' . | head`), null);
   assert.equal(bash(gate, `find . -name '*.ts' | xargs grep -n 'git checkout'`), null);
   assert.equal(bash(gate, `cd ${WT} && git add . && git commit -F - <<'EOF'\nfix: say git stash is refused\nEOF`), null);
-  // A cd inside a body that is read does not move what follows it.
+  // A shell is named and the text names neither git nor gh.
+  assert.equal(bash(gate, `bash scripts/build.sh && npm test && git status --short`), null);
+  assert.equal(bash(gate, `bash -c "npm test" && cat > ${OUT}/notes.md <<'EOF'\nall checks pass\nEOF`), null);
+  assert.equal(bash(gate, `docker run --rm --entrypoint sh img -c 'cat /etc/os-release'`), null);
+});
+
+test("a cd inside text never moves the directory of what follows", () => {
+  const gate = lead();
   for (const command of [
+    `cat > n.txt <<'EOF'\ncd ${WT}\nEOF\ngit reset --hard`,
     `bash t.sh; cat > n.txt <<'EOF'\ncd ${WT}\nEOF\ngit reset --hard`,
+    `bash t.sh; cat > n.txt <<'EOF'\necho ")"\ncd ${WT}\nEOF\ngit reset --hard`,
+    `ls x.sh; cat > s.sh <<'EOF'\ncase $1 in a) echo; esac\ncd ${WT}\nEOF\ngit reset --hard`,
     `cat > s.sh <<'EOF'\npushd ${WT}\nEOF\ngit -C ${WT} log; git reset --hard`,
     `bash <<'EOF'\ncd ${WT}\nEOF\ngit checkout main`,
+    `echo 'cd ${WT}' > n.txt; git reset --hard`,
   ]) {
     assert.match(bash(gate, command), /never in the person's checkout/, command);
   }
-  assert.equal(bash(gate, `bash <<'EOF'\ncd ${WT}\ngit add -A\nEOF`), null);
 });

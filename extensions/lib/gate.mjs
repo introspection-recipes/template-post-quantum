@@ -52,9 +52,15 @@ const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFI
 const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 
 // A command that names a shell, `eval`, `source` or its other spelling `.`
-// where a command starts, or a `.sh` file, can run text as commands: `sh -c '…'`, `echo '…' | bash`,
-// `bash <<< '…'`, `cat <<EOF | sh`, `. <(echo '…')`, a script written and run.
+// where a command starts, or a `.sh` file, can run text as commands:
+// `sh -c '…'`, `echo '…' | bash`, `bash <<< '…'`, `cat <<EOF | sh`,
+// `. <(echo '…')`, a script written and run.
 const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?![\w.-])|(?:^|[;&|({!\n]|\bthen\b|\bdo\b|\belse\b)[ \t]*\.(?=\s)|\.sh(?![\w.-])/;
+// `git` or `gh` named in text: as a word, also right after a printf escape
+// (`\ngit`), which the shell turns into a line break.
+const NAMED_IN_TEXT = /(?:^|[^\w.-]|\\[ntr])(?:git|gh)(?![\w.-])/;
+const TEXT_FOR_A_SHELL = "This command names a shell or a script, and its quoted text or a heredoc mentions git or gh. That text cannot be told from commands the shell would run, so the command is refused. Run git and gh directly, in a command of their own.";
+const EXPANDED_TEXT = "A heredoc the shell expands mentions git or gh. Quote its delimiter (<<'EOF'), or run git first and put the result in a variable.";
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
 // A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
 const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
@@ -108,62 +114,67 @@ function unquote(word) {
   return word.replace(/^["']|["']$/g, "").replaceAll(FILL, " ");
 }
 
-// A heredoc's body is text, not commands, unless the shell expands it or the
-// command can run text (`keep`). A body that is read stands in `( … )`, so a
-// `cd` in it does not move the directory of what follows: most bodies are
-// only written to a file.
-function withoutHeredocs(command, keep) {
+// Takes each heredoc's body out of the command and into `texts`: a body is
+// text, not commands.
+function withoutHeredocs(command, texts) {
   return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body) => {
-    const expands = !quote && /\$\(|`/.test(body);
-    return expands || keep ? `${rest}\n(${body})\n` : `<<${word}${rest}`;
+    texts.push({ text: body, expands: !quote && /\$\(|`/.test(body) });
+    return `<<${word}${rest}`;
   });
 }
 
 // The command with what is not a command taken out of the way: a comment is
 // dropped, and quoted text becomes one word, so a commit message or a search
 // pattern that mentions git starts nothing. A string the shell expands a
-// command in is left as it is. In a command that can run text, all quoted
-// text and every heredoc is read as commands: which string reaches the shell
-// is not worked out.
+// command in is left as it is. `bare` is the command with its quoted text
+// left out, and `texts` what was taken out. Text is never read as commands:
+// where it could reach a shell and names git or gh, the command is refused.
 function prepare(raw) {
-  const runsText = RUNS_TEXT.test(read(withoutHeredocs(raw, false), "drop"));
-  return read(withoutHeredocs(raw, runsText), runsText ? "open" : "word");
-}
-
-// `quoted` says what quoted text becomes: one word, nothing (`drop`), or
-// commands (`open`).
-function read(command, quoted) {
+  const texts = [];
+  const command = withoutHeredocs(raw, texts);
   let out = "";
+  let bare = "";
   let i = 0;
   while (i < command.length) {
     const ch = command[i];
+    let piece = ch;
+    let shown = null;
     if (ch === "\\") {
-      out += command[i + 1] === "\n" ? " " : command.slice(i, i + 2);
+      piece = command[i + 1] === "\n" ? " " : command.slice(i, i + 2);
       i += 2;
     } else if (ch === "#" && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
       const end = command.indexOf("\n", i);
+      piece = "";
       i = end === -1 ? command.length : end;
     } else if (ch === "'" || ch === '"') {
       let end = i + 1;
       while (end < command.length && command[end] !== ch) end += ch === '"' && command[end] === "\\" ? 2 : 1;
       if (end >= command.length) {
         // No closing quote: the shell would refuse the command, so read the rest as it stands.
-        out += command.slice(i + 1);
-        break;
+        piece = command.slice(i + 1);
+        i = command.length;
+      } else {
+        const inner = command.slice(i + 1, end);
+        if (/^[\w./-]+$/.test(inner)) {
+          piece = inner;
+        } else if (ch === '"' && /\$\(|`/.test(inner)) {
+          // The shell runs what is inside `$( … )`, so this stays readable, and it is text too.
+          texts.push({ text: inner, expands: false });
+          piece = `"${inner}"`;
+        } else {
+          texts.push({ text: inner, expands: false });
+          piece = ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
+          shown = ch + ch;
+        }
+        i = end + 1;
       }
-      const inner = command.slice(i + 1, end);
-      if (/^[\w./-]+$/.test(inner)) out += inner;
-      // In text for a shell, printf and echo -e turn \n and \t into the space between words.
-      else if (quoted === "open") out += `(${inner.replace(/\\[ntr]/g, " ")})`;
-      else if (ch === '"' && /\$\(|`/.test(inner)) out += `"${inner}"`;
-      else if (quoted === "word") out += ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
-      i = end + 1;
     } else {
-      out += ch;
       i += 1;
     }
+    out += piece;
+    bare += shown ?? piece;
   }
-  return out;
+  return { command: out, bare, texts };
 }
 
 function expand(word, vars) {
@@ -430,8 +441,10 @@ export function createGate({ lead, taskApproved = [] } = {}) {
   }
 
   function checkBash(raw, cwd) {
-    const command = prepare(raw);
+    const { command, bare, texts } = prepare(raw);
     if (GIT_ENV.test(command)) return "Setting GIT_DIR, GIT_WORK_TREE, GIT_CONFIG or the like is refused. Name the directory with cd or -C.";
+    if (texts.some((t) => t.expands && NAMED_IN_TEXT.test(t.text))) return EXPANDED_TEXT;
+    if (RUNS_TEXT.test(bare) && texts.some((t) => NAMED_IN_TEXT.test(t.text))) return TEXT_FOR_A_SHELL;
     for (const m of command.matchAll(GIT)) {
       const vars = assignments(command, m.index);
       const here = directoryAt(command, m.index, cwd, vars);
