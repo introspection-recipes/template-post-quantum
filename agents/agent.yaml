@@ -23,6 +23,10 @@ skills:
   - pq-review
   - pq-fix
   - pq-targets
+# The footer shows this phase's steps; pq-targets is the reference they share, not a step.
+phases:
+  - name: post-quantum
+    skills: [pq-connect, pq-scan, pq-review, pq-fix]
 subagents:
   - pqc-reader
   - pqc-verifier
