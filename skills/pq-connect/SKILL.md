@@ -1,0 +1,59 @@
+---
+name: pq-connect
+description: "First step of a post-quantum check: find the code to check, or ask the person to connect it. Uses a checkout already here, or a repository this runtime is granted, or connects GitHub and registers a repository with introspection_open. Sets up the output directory outside the code."
+---
+
+# Post-quantum: connect the code
+
+Find the one repository to check, get a checkout of it at a known commit, and set up where the results go. Say nothing about checks that pass; open with the first question only when one is needed.
+
+## 1. Look for the code that is already here
+
+In this order, and stop at the first that applies:
+
+1. **A local run.** The working directory is inside a Git checkout (`git rev-parse --show-toplevel` succeeds) and it is not this Recipe's own directory: that is the code. This is how a customer runs the check on their own machine, behind their firewall, with `introspection local --work-dir <their checkout>`.
+2. **A checkout the task asked for.** One directory under `/workspace/repos/`: that is the code. More than one: ask which, with `ask_user_question`, one option per directory.
+3. **A repository this runtime is granted.** The session's repositories list the ones it may clone. One: clone it. Several: ask which, one option each, plus the person's own answer. Clone with `git clone https://github.com/<owner>/<name> /workspace/repos/<name>`; `git` authenticates with a short-lived token for a granted repository.
+
+Then record the commit: `git -C <checkout> rev-parse HEAD`. Every finding cites this commit.
+
+## 2. Otherwise, ask the person to connect it
+
+Nothing above applies. Ask once, with `ask_user_question`, header "Code", question "Which code should I check for post-quantum risks?":
+
+- **A GitHub repository**: "Connect a repository in your GitHub organization."
+- **Not now**: "Stop here; nothing is checked."
+
+For **A GitHub repository**, each connection is its own call, with `wait: true`, on its own in a turn, naming the target and never a link:
+
+1. If GitHub is not connected to the organization (the person says so, or registering below fails because of it): `introspection_open` with `{kind: "integration", provider: "github"}`, reason "So I can read the repository you choose".
+2. Ask which repository, as `owner/name`, with `ask_user_question` and a typed answer.
+3. `introspection_open` with `{kind: "repository", provider: "github", name: "<name>"}`, reason "So the project can reach <owner/name>". For a repository the GitHub App already reaches, this registers it with the project without opening GitHub. One the App cannot see needs the organization to give the App access to it: say so, and ask again once it has.
+
+`connected` is what the person did, not proof. Try the clone.
+
+- **It clones**: carry on.
+- **It does not**: this runtime may clone only the repositories its version was built with. Tell the person in two sentences: the repository is now connected to the project, and this agent needs it added to its repositories and deployed again before it can read it, which the Operator does when asked "add <owner/name> to post-quantum's repositories and deploy". Then report `awaiting_user` and stop.
+
+On a host without `introspection_open`, give the same steps as the commands `introspection open --integrations github --wait` and `introspection open --repository --name <name> --wait` for the person to run, and wait for them to say they are done.
+
+## 3. Set up the output
+
+- **On the platform**: `OUT=/workspace/outputs/pq`. The platform keeps it as the task's output files on this project's data plane.
+- **A local run**: `OUT=$HOME/.introspection/post-quantum/<name>/<UTC timestamp>`. Never inside the checkout.
+
+Write `$OUT/run.json`:
+
+```json
+{ "repository": "owner/name", "commit": "<sha>", "checkout": "<absolute path>", "mode": "interactive", "run_status": "in_progress" }
+```
+
+`mode` is `interactive` when a person can answer in this session, and `delegated` when the task came from another agent or has no one to answer (the task's metadata says `"pq": {"mode": "delegated"}`, or the first interactive tool call is declined). A delegated run never asks: where a step would ask, it records the question in `run.json` as `"pending"` and carries on with the default.
+
+## 4. A fix task from an earlier scan
+
+When the task metadata names `"pq": {"approved": [...]}` and `/workspace/files/` holds that scan's `findings.json` and `areas.json`, do not scan again: copy both into `$OUT`, check them with `pq-review`'s `cards.mjs`, write `decisions.json` with the named areas `approved` and the rest `not_reviewed`, and go straight to `pq-fix`, which re-reads each finding at the current commit before changing anything.
+
+## Done when
+
+There is one checkout at a recorded commit, and `$OUT/run.json` exists. Or the person chose not now, or the repository is connected but not yet granted, and the run says so. Next is `pq-scan`, or `pq-fix` for a fix task from an earlier scan.

@@ -1,21 +1,20 @@
 {
   "name": "post-quantum",
   "version": "0.1.0",
-  "description": "Audits a granted repository for quantum-vulnerable public-key cryptography, proposes and verifies fixes, and opens pull requests, without the code leaving the customer's boundary.",
+  "description": "Checks a codebase for quantum-vulnerable public-key cryptography, reviews up to eight areas to improve with the person, and opens a verified pull request for each one they approve, without the code leaving the customer's boundary.",
   "keywords": [
     "pi-package",
     "pi-coding-agent",
     "managed-agent",
     "recipe",
-    "post-quantum",
-    "cbom"
+    "post-quantum"
   ],
   "type": "module",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
-    "test": "node --test skills/migrate-post-quantum/*.test.cjs test/*.test.cjs"
+    "test": "node --test test/*.test.mjs"
   },
   "peerDependencies": {
     "@introspection-ai/recipes": "*"
@@ -25,8 +24,7 @@
       "./agents/*.yaml"
     ],
     "skills": [
-      "./skills/migrate-post-quantum/SKILL.md",
-      "./skills/pqc-in-boundary/SKILL.md"
+      "./skills/*/SKILL.md"
     ],
     "prompts": [
       "./prompts/*.md"
