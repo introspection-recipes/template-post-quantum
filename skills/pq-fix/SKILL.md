@@ -9,7 +9,7 @@ One branch and one pull request per approved area of kind `pull_request`. An app
 
 ## Before the first change
 
-- **Work in your own worktree.** `git worktree add` a directory outside the person's checkout, under `$OUT/worktrees/`, and make every branch there. Never switch branches, stash or commit in the checkout the person is using.
+- **Work in your own worktree.** `git worktree add` a directory outside the person's checkout, under `$OUT/worktrees/`, and make every branch there. Never switch branches, stash or commit in the checkout the person is using. The stash is shared with that checkout, so never stash in a worktree either: to run the unchanged code beside your change, add a second worktree at the base commit.
 - **Plan the pull requests together.** List the files each approved area will change. Two areas that change the same file become one pull request, or the second is based on the first's branch and says so; never two open pull requests that conflict.
 - **Check what is already open.** `gh pr list --state open` and the remote's `pq/` branches: when an open pull request already makes an area's change, or touches the same files, open nothing for that area. Name the pull request to the person and record `blocked` with its link. Never close, edit or push to a pull request you did not open in this run.
 

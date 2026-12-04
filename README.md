@@ -34,9 +34,9 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 
 Three rules are held by `extensions/gate.mjs`, which refuses the tool call, as well as by the instructions:
 
-- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and it writes only its own file under `verification/`.
-- **Nothing is published without the person's approval.** A push or pull request for `pq/<area>` runs only after the review step returned an approval for that area's card. A report-only run has no approvals, so it publishes nothing. Nobody merges, pushes to the default branch, or pushes with a plain force.
-- **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `stash`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory.
+- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused. Its `write` and `edit` tools reach only `verification/` and its own worktree; what the verifier runs in its shell is not confined to them.
+- **Nothing is published without the person's approval.** A push names only `pq/<area>` branches, and it and `gh pr create --head pq/<area>` run only after the review step returned an approval for that area's card. A report-only run has no approvals, so it publishes nothing. The only thing written to the Git host is that pull request: a merge, a plain forced push, a push to any other branch, and every other `gh` write are refused.
+- **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory. What a worktree shares with the checkout stays the person's: `git stash` is refused, and a branch is deleted, renamed or moved only when its name starts with `pq/`.
 
 The gate reads commands by name, so a command hidden in a script is not seen. The access a session holds is the boundary that cannot be talked around: the runtime's GitHub grant on the platform, or the person's own login in a local run.
 
@@ -56,7 +56,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
-| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above, and records the review's approvals; the decisions are in `lib/gate.mjs` |
+| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record, and from `pq.approved` in the task's metadata; the decisions are in `lib/gate.mjs` |
 
 The scripts are plain Node.js with no dependencies, so the output files are checked by code rather than by the model: at most eight areas, each finding in one area, no source text or key material in a finding, and a `summary.json` another agent can read.
 
@@ -116,7 +116,7 @@ The terminal shows only files under the folder it was started in, so this is wha
 
 ## Run it from another agent
 
-A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. The fix task publishes only where the deployer has set the binding variable `PQ_TRUST_TASK_APPROVALS=1` on the runtime: the gate cannot read task metadata, so the deployer vouches for the calling agent's approvals. Without it the task writes nothing to the Git host. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
+A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. The gate takes the fix task's `pq.approved` as the approvals, so that task publishes for those areas and no others; whoever may start a task on the runtime vouches for them. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
 
 ## Develop
 

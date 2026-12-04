@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { areaOfCard, createGate, reviewsFromText } from "../extensions/lib/gate.mjs";
+import { areaOfCard, createGate, reviewsFromText, taskApproved } from "../extensions/lib/gate.mjs";
 
-const OUT = "/home/u/.introspection/post-quantum/app/20261204T060537Z";
+const OUT = "/home/u/pq-check/outputs/pq";
+const HOME_OUT = "/home/u/.introspection/post-quantum/app/20261204T060537Z";
 const CHECKOUT = "/home/u/src/app";
+const WT = `${OUT}/worktrees/a1`;
 
 function lead(approvedCards = []) {
   const gate = createGate({ lead: true });
@@ -12,7 +14,7 @@ function lead(approvedCards = []) {
   return gate;
 }
 const bash = (gate, command, cwd = CHECKOUT) => gate.check("bash", { command }, cwd);
-const card = (id) => `${OUT}/cards/01-${id}-some-outcome.md`;
+const card = (id) => `outputs/pq/cards/01-${id}-some-outcome.md`;
 
 test("a card's file name gives its area", () => {
   assert.equal(areaOfCard(card("a1")), "a1");
@@ -20,14 +22,26 @@ test("a card's file name gives its area", () => {
   assert.equal(areaOfCard(`${OUT}/THREATS.md`), null);
 });
 
-test("a subagent cannot commit, push, use gh, or write outside its verification file", () => {
+test("a subagent cannot commit, push, change a branch or use gh", () => {
   const gate = createGate({ lead: false });
   assert.match(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git commit -m x`), /Only the lead commits/);
   assert.match(bash(gate, "git push -u origin pq/a1"), /Only the lead pushes/);
-  assert.match(bash(gate, "gh pr create --title x"), /Only the lead uses gh/);
+  assert.match(bash(gate, "git branch -D pq/a1"), /Only the lead changes branches/);
+  assert.match(bash(gate, "gh pr create --head pq/a1 --title x"), /Only the lead uses gh/);
   assert.match(bash(gate, "gh pr list"), /Only the lead uses gh/);
-  assert.match(gate.check("write", { path: `${OUT}/findings.json` }), /only its own file/);
-  assert.equal(gate.check("write", { path: `${OUT}/verification/a1.json` }), null);
+});
+
+test("a subagent's write and edit tools reach only verification/ and its worktree", () => {
+  const gate = createGate({ lead: false });
+  const write = (path, cwd = OUT) => gate.check("write", { path }, cwd);
+  assert.equal(write(`${OUT}/verification/a1.json`), null);
+  assert.equal(write("verification/a1.json"), null);
+  assert.equal(write(`${HOME_OUT}/verification/a1.json`), null);
+  assert.equal(write(`${OUT}/worktrees/verify-a1/test/x.test.ts`), null);
+  assert.match(write(`${OUT}/findings.json`), /only the output folder's verification/);
+  assert.match(write(`${CHECKOUT}/src/verification/hack.ts`), /only the output folder's verification/);
+  assert.match(write("verification/a1.json", CHECKOUT), /only the output folder's verification/);
+  assert.match(write(`${OUT}/verification/../../../src/app/x.ts`), /only the output folder's verification/);
   assert.equal(gate.check("read", { path: `${CHECKOUT}/src/auth.ts` }), null);
 });
 
@@ -36,19 +50,25 @@ test("a subagent may check a commit out in a worktree and run the repository's c
   assert.equal(bash(gate, `git worktree add ${OUT}/worktrees/verify-a1 abc123`), null);
   assert.equal(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git checkout abc123 && npm test`), null);
   assert.equal(bash(gate, "git log --oneline -5 && git diff HEAD~1 --stat"), null);
+  assert.equal(bash(gate, `git worktree remove ${OUT}/worktrees/verify-a1`), null);
+  // As a verifier wrote them in a real run: $PWD, and a second worktree beside its own.
+  assert.equal(bash(gate, `cd ${OUT}; git -C ${CHECKOUT} worktree add --detach $PWD/worktrees/verify-a2 2d33dad 2>&1 | tail -2`), null);
+  assert.equal(bash(gate, `cd ${OUT}/worktrees/verify-a2 && git worktree add --detach ../verify-a2-base 6004cf6 >/dev/null 2>&1`), null);
+  assert.match(bash(gate, `cd ${CHECKOUT}; git worktree add --detach $PWD/worktrees/x HEAD`), /git worktree add is refused/);
 });
 
 test("a report-only run publishes nothing: no approval was ever recorded", () => {
   const gate = lead();
-  assert.match(bash(gate, "git push -u origin pq/a1"), /no recorded approval/);
-  assert.match(bash(gate, "gh pr create --head pq/a1 --title x"), /No area has a recorded approval/);
-  assert.match(bash(gate, "gh issue create --title x"), /No area has a recorded approval/);
+  assert.match(bash(gate, "git push -u origin pq/a1"), /Area A1 has no recorded approval/);
+  assert.match(bash(gate, "gh pr create --head pq/a1 --title x"), /Area A1 has no recorded approval/);
+  assert.match(bash(gate, "gh issue create --title x"), /gh issue create is refused/);
 });
 
 test("the lead publishes an approved area and no other", () => {
   const gate = lead([card("a1")]);
-  assert.equal(bash(gate, `cd ${OUT}/worktrees/a1 && git commit -m x && git push -u origin pq/a1`), null);
+  assert.equal(bash(gate, `cd ${WT} && git commit -m x && git push -u origin pq/a1`), null);
   assert.equal(bash(gate, "gh pr create --head pq/a1 --title x --body-file b.md"), null);
+  assert.equal(bash(gate, "gh pr create --draft --base main --head=pq/a1-edge --fill"), null);
   assert.match(bash(gate, "git push -u origin pq/a2"), /Area A2 has no recorded approval/);
   assert.match(bash(gate, "gh pr create --head pq/a2 --title x"), /Area A2 has no recorded approval/);
 });
@@ -59,51 +79,164 @@ test("a later request for changes withdraws an approval", () => {
   assert.match(bash(gate, "git push origin pq/a1"), /no recorded approval/);
 });
 
-test("a push must name its pq branch, and never the default branch or a plain force", () => {
+test("a push names only approved pq branches, written out, with no destination", () => {
   const gate = lead([card("a1")]);
-  assert.match(bash(gate, "git push"), /Name the branch/);
-  assert.match(bash(gate, "git push origin main"), /default branch/);
-  assert.match(bash(gate, "git push origin pq/a1:main"), /default branch/);
+  assert.match(bash(gate, "git push"), /Name the remote and the branch/);
+  assert.match(bash(gate, "git push origin"), /Name the remote and the branch/);
+  for (const refspec of ["main", "pq/a1:main", "pq/a1:refs/heads/main", "+pq/a1", "HEAD", "pq/$a", "refs/heads/pq/a1", ":pq/a1"]) {
+    assert.match(bash(gate, `git push origin ${refspec}`), /A push names only pq\/<area id> branches/, refspec);
+  }
+  assert.match(bash(gate, "git push origin pq/a1 main"), /main is refused/);
+  assert.match(bash(gate, "git push origin pq/a1 pq/a2"), /Area A2 has no recorded approval/);
   assert.match(bash(gate, "git push --force origin pq/a1"), /forced push/);
+  for (const option of ["--all", "--mirror", "--tags", "--delete", "-d", "--prune", "--repo=x", "--force-if-includes"]) {
+    assert.match(bash(gate, `git push ${option} origin pq/a1`), /is refused: push pq/, option);
+  }
   assert.equal(bash(gate, "git push --force-with-lease origin pq/a1"), null);
+  assert.equal(bash(gate, "(git push -u origin pq/a1) 2>&1 | tail -5"), null);
+  assert.equal(bash(gate, "timeout 120 git push -u origin pq/a1-edge-proxy 2>&1"), null);
 });
 
-test("nobody merges, and gh writes nothing but pull requests", () => {
+test("a pull request is opened only with --head naming an approved pq branch", () => {
+  const gate = lead([card("a1")]);
+  assert.match(bash(gate, "gh pr create --title x --body y"), /Name the branch with --head/);
+  assert.match(bash(gate, 'gh pr create --head feature-x --title "pq/a1: something"'), /Name the branch with --head/);
+  assert.equal(bash(gate, "gh pr create -H pq/a1 --title x"), null);
+  assert.equal(bash(gate, "gh pr create --head owner:pq/a1 --title x"), null);
+});
+
+test("gh reads, and writes nothing but an approved pull request", () => {
   const gate = lead([card("a1")]);
   assert.match(bash(gate, "gh pr merge 12 --squash"), /Nothing is merged/);
-  assert.match(bash(gate, "gh release create v1"), /refused/);
-  assert.match(bash(gate, "gh api repos/o/r/pulls -X POST -f title=x"), /gh api is refused/);
-  assert.equal(bash(gate, "gh api repos/o/r/pulls"), null);
-  assert.equal(bash(gate, "gh pr list --state open && gh pr view 12 --json title"), null);
+  for (const command of [
+    "gh pr close 12",
+    "gh pr edit 12 --title x",
+    "gh pr comment 12 --body x",
+    "gh pr review 12 --approve",
+    "gh pr ready 12",
+    "gh pr -R o/r close 12",
+    "gh issue create --title x",
+    "gh issue comment 3 --body x",
+    "gh release create v1",
+    "gh repo delete o/r --yes",
+    "gh workflow run ci.yml",
+    "gh secret set X",
+  ]) {
+    assert.match(bash(gate, command), /is refused: this Recipe opens pull requests/, command);
+  }
+  for (const command of [
+    "gh api repos/o/r/pulls -X POST -f title=x",
+    "gh api -XPOST repos/o/r/pulls",
+    "gh api repos/o/r/pulls --method=PATCH",
+    "gh api repos/o/r/issues -F title=x",
+    "gh api repos/o/r/git/refs --input ref.json",
+    "gh api graphql -f query='mutation { x }'",
+  ]) {
+    assert.match(bash(gate, command), /gh api with a method, a field or an input is refused/, command);
+  }
+  assert.equal(bash(gate, "gh api repos/o/r/pulls --paginate --jq '.[].number'"), null);
+  assert.equal(bash(gate, "gh pr list --state open --json number,files && gh pr view 12 --json title"), null);
+  assert.equal(bash(gate, "gh pr -R o/r list && gh repo view --json defaultBranchRef && gh search prs pq"), null);
 });
 
 test("a checkout is changed only in a worktree under the output folder", () => {
   const gate = lead([card("a1")]);
   for (const command of [
-    "git stash",
     "git checkout -b pq/a1",
     "git reset --hard origin/main",
     "git clean -fd",
     "git checkout -- .",
     `cd ${CHECKOUT} && git commit -am x`,
     `git -C ${CHECKOUT} switch main`,
-    "git branch -D pq/a1",
+    `cd ${OUT}/worktrees/../../../src/app && git reset --hard`,
+    `cd ${CHECKOUT}/tools/worktrees/x && git add -A`,
+    `pushd ${CHECKOUT} && git add -A`,
+    `if true; then git add -A; fi`,
   ]) {
     assert.match(bash(gate, command), /never in the person's checkout/, command);
   }
-  assert.equal(bash(gate, `git worktree add -b pq/a1 ${OUT}/worktrees/a1 origin/main`), null);
-  assert.equal(bash(gate, `cd "${OUT}/worktrees/a1" && git add -A && git commit -m x`), null);
-  assert.equal(bash(gate, `git -C ${OUT}/worktrees/a1 reset --hard HEAD~1`), null);
+  assert.equal(bash(gate, `git worktree add -b pq/a1 ${WT} origin/main`), null);
+  assert.equal(bash(gate, `git -C ${CHECKOUT} worktree add --detach ${OUT}/worktrees/scan HEAD`, OUT), null);
+  assert.equal(bash(gate, `cd "${WT}" && git add -A && git commit -m x`), null);
+  assert.equal(bash(gate, `git -C ${WT} reset --hard HEAD~1`), null);
+  assert.equal(bash(gate, `git -C ${HOME_OUT}/worktrees/a1 add -A`), null);
   assert.equal(bash(gate, 'cd "$OUT/worktrees/a1" && git checkout -b pq/a1'), null);
-  assert.equal(bash(gate, "git status --short && git rev-parse HEAD && git fetch origin"), null);
+  assert.equal(bash(gate, `pushd ${WT} && git add -A`), null);
+  assert.equal(bash(gate, `cd ${WT}\ngit add -A`), null);
+  assert.equal(bash(gate, "git status --short && git rev-parse HEAD && git fetch origin && git ls-remote origin 'refs/heads/pq/*'"), null);
 });
 
-test("a deployer can vouch for a calling agent's approvals", () => {
-  const gate = createGate({ lead: true, trustTaskApprovals: true });
+test("what a worktree shares with the person's checkout is theirs", () => {
+  const gate = lead([card("a1")]);
+  assert.match(bash(gate, `cd ${WT} && git stash`), /git stash is refused/);
+  assert.match(bash(gate, `cd ${WT} && git stash clear`), /git stash is refused/);
+  assert.match(bash(gate, `git -C ${WT} update-ref refs/heads/main HEAD~1`), /git update-ref is refused/);
+  assert.match(bash(gate, `git -C ${WT} branch -D feature-x`), /changes feature-x, which is the person's/);
+  assert.match(bash(gate, `git -C ${WT} branch -f main HEAD~3`), /changes main, which is the person's/);
+  assert.match(bash(gate, `git -C ${WT} branch -m main old-main`), /changes main, which is the person's/);
+  assert.match(bash(gate, `cd ${WT} && git checkout -B main origin/main`), /would move main/);
+  assert.match(bash(gate, `cd ${WT} && git switch -C main`), /would move main/);
+  assert.equal(bash(gate, `git -C ${WT} stash list`), null);
+  assert.match(bash(gate, `cd ${WT} && git --work-tree=${CHECKOUT} checkout -- .`), /git --work-tree is refused/);
+  assert.match(bash(gate, `cd ${WT} && git --git-dir ${CHECKOUT}/.git reset --hard`), /git --git-dir is refused/);
+  assert.match(bash(gate, `cd ${WT} && git --namespace x push origin main`), /git --namespace is refused/);
+  assert.match(bash(gate, `cd ${WT} && GIT_WORK_TREE=${CHECKOUT} git checkout -- .`), /GIT_DIR, GIT_WORK_TREE or the like is refused/);
+  assert.match(bash(gate, `git worktree add -b pq/a1 ${CHECKOUT}/../scratch origin/main`), /git worktree add is refused/);
+  assert.match(bash(gate, `git worktree remove ${CHECKOUT}-hotfix`), /git worktree remove is refused/);
+  assert.equal(bash(gate, `git -C ${WT} branch -D pq/a1`), null);
+  assert.equal(bash(gate, `git branch -f pq/a1 origin/main`), null);
+  assert.equal(bash(gate, `cd ${WT} && git switch -C pq/a1 origin/main`), null);
+  assert.equal(bash(gate, "git branch --list 'pq/*' && git branch -a"), null);
+});
+
+test("text that mentions a command is not a command", () => {
+  const gate = lead();
+  assert.equal(bash(gate, `grep -rn "git checkout" ${CHECKOUT}/.github`), null);
+  assert.equal(bash(gate, `cd ${CHECKOUT} && rg -n 'git add' scripts`), null);
+  assert.equal(bash(gate, `cat > ${OUT}/remediation/a2.md <<'X'\nRoll back with\ngit reset --hard\ngh pr merge 3\nX`), null);
+  assert.equal(bash(gate, `cd ${WT} && git commit -m "fix: rotate; do git push origin main later (see gh pr merge)"`), null);
+  assert.equal(bash(gate, `echo "next: git push origin main"`), null);
+  assert.match(bash(gate, `echo "$(git push origin main)"`), /A push names only/);
+  assert.match(bash(gate, `cat <<X\n$(git push origin main)\nX`), /A push names only/);
+});
+
+test("a command handed to a shell or a wrapper is still read", () => {
+  const gate = lead();
+  for (const command of [
+    `bash -c "git push origin main"`,
+    `sh -c 'cd /tmp && git push origin main'`,
+    `bash -lc "git push origin main"`,
+    `eval "git push origin main"`,
+    `echo pq/a1 | xargs git push origin main`,
+    `find . -name x | xargs -n 1 git push origin main`,
+    `nohup git push origin main`,
+    `! git push origin main`,
+    `{ git push origin main; }`,
+    "echo `git push origin main`",
+    `true && git push origin main`,
+    `false || git push origin main`,
+  ]) {
+    assert.match(bash(gate, command), /A push names only/, command);
+  }
+  assert.match(bash(gate, `bash -c "gh pr merge 3"`), /Nothing is merged/);
+  assert.match(bash(gate, `sh -c 'git reset --hard'`), /never in the person's checkout/);
+});
+
+test("a fix task's approvals come from its own metadata", () => {
+  const env = { INTROSPECTION_TASK_METADATA_JSON: '{"pq":{"mode":"delegated","approved":["A1","A3"]},"caller":{"x":1}}' };
+  assert.deepEqual(taskApproved(env), ["A1", "A3"]);
+  assert.deepEqual(taskApproved({}), []);
+  assert.deepEqual(taskApproved({ INTROSPECTION_TASK_METADATA_JSON: "not json" }), []);
+  assert.deepEqual(taskApproved({ INTROSPECTION_TASK_METADATA_JSON: '{"pq":{"approved":"A1"}}' }), []);
+  assert.deepEqual(taskApproved({ INTROSPECTION_TASK_METADATA_JSON: '{"pq":{"mode":"delegated"}}' }), []);
+
+  const gate = createGate({ lead: true, taskApproved: taskApproved(env) });
   assert.equal(bash(gate, "git push -u origin pq/a3"), null);
   assert.equal(bash(gate, "gh pr create --head pq/a3 --title x"), null);
+  assert.match(bash(gate, "git push -u origin pq/a2"), /Area A2 has no recorded approval/);
   assert.match(bash(gate, "gh pr merge 3"), /Nothing is merged/);
-  assert.match(bash(gate, "git push origin main"), /default branch/);
+  assert.match(bash(gate, "git push origin main"), /A push names only/);
+  assert.match(bash(createGate({ lead: false, taskApproved: ["A3"] }), "git push -u origin pq/a3"), /Only the lead pushes/);
 });
 
 const ANSWER = [
@@ -140,6 +273,7 @@ test("a relative cd and a variable the command sets are followed to the worktree
   const gate = lead([card("a1")]);
   assert.equal(bash(gate, `cd ${OUT}/worktrees && (cd a1 && git add -A && git commit -qm x)`), null);
   assert.equal(bash(gate, `W=${OUT}/worktrees; git -C $W/a1 add -A && git -C $W/a1 commit -qm x`), null);
+  assert.equal(bash(gate, `git -C "$OUT/worktrees/a1" add -A`), null);
   assert.match(bash(gate, `cd ${CHECKOUT} && (cd src && git add -A)`), /never in the person's checkout/);
   assert.match(bash(gate, `W=${CHECKOUT}; git -C $W reset --hard`), /never in the person's checkout/);
 });

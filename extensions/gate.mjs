@@ -1,28 +1,24 @@
 // Refuses the tool calls lib/gate.mjs names, for every agent of this Recipe,
-// and records the person's approvals from the review step for the lead.
-//
-// PQ_TRUST_TASK_APPROVALS=1, a binding variable only the deployer sets, lets a
-// run started by another agent with its approved areas in the task metadata
-// publish: an extension cannot read that metadata, so the deployer vouches for
-// the caller. Without it such a run writes nothing to the Git host.
+// and reads the person's approvals for the lead: from the review step's
+// answers in the session's own record, and from `pq.approved` in the task's
+// metadata, which a fix task started by another agent carries.
 //
 // The import is static: Recipes' loader points a static import of
 // `@introspection-ai/recipes` at the host's copy.
 import { getRecipeSessionContext } from "@introspection-ai/recipes/extensions";
 
-import { createGate } from "./lib/gate.mjs";
+import { createGate, taskApproved } from "./lib/gate.mjs";
 import { isLead } from "./lib/session.mjs";
 
 export default function gate(pi) {
-  let context;
+  let lead = false;
   try {
-    context = getRecipeSessionContext(pi);
+    lead = isLead(getRecipeSessionContext(pi));
   } catch {
-    // Not loaded by a Recipe session: register nothing.
-    return;
+    // No Recipe session context: gate the session as a subagent's, so a
+    // session the gate cannot place publishes nothing.
   }
-  const lead = isLead(context);
-  const decide = createGate({ lead, trustTaskApprovals: process.env.PQ_TRUST_TASK_APPROVALS === "1" });
+  const decide = createGate({ lead, taskApproved: lead ? taskApproved(process.env) : [] });
 
   pi.on("tool_call", (event, ctx) => {
     if (lead) {
