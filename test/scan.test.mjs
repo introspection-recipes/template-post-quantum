@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -74,4 +75,20 @@ test("leaves out excluded path prefixes and records them", () => {
   assert.ok(result.candidates.every((c) => !c.path.startsWith("deploy/") && c.path !== "src/auth/tokens.ts"));
   assert.ok(result.candidates.some((c) => c.path === "src/exports/envelope.ts"));
   assert.throws(() => scan(SAMPLE, { exclude: ["../elsewhere"] }), /relative to the repository/);
+});
+
+test("in a git work tree, leaves out what .gitignore ignores but keeps untracked files", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pq-scan-git-"));
+  const git = (...args) => execFileSync("git", ["-C", dir, ...args], { stdio: "ignore" });
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "generated/\n*.cache\n");
+  fs.mkdirSync(path.join(dir, "src"));
+  fs.mkdirSync(path.join(dir, "generated"));
+  fs.writeFileSync(path.join(dir, "src", "tracked.ts"), "const alg = 'RS256';\n");
+  fs.writeFileSync(path.join(dir, "src", "untracked.ts"), "const curve = 'X25519';\n");
+  fs.writeFileSync(path.join(dir, "generated", "out.ts"), "const alg = 'ES256';\n");
+  fs.writeFileSync(path.join(dir, "keys.cache"), "ecdsa\n");
+  git("add", ".gitignore", "src/tracked.ts");
+  const paths = new Set(scan(dir).candidates.map((c) => c.path));
+  assert.deepEqual([...paths].sort(), ["src/tracked.ts", "src/untracked.ts"]);
 });
