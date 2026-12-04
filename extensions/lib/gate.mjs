@@ -37,6 +37,18 @@ export function areaOfCard(file) {
   return m ? m[1].toLowerCase() : null;
 }
 
+// The review's answer as the model reads it, one line per card:
+// `<path>: approved`, `<path>: changes requested — "…"`, `<path>: not reviewed`.
+const DECISIONS = { approved: "approved", "changes requested": "changes_requested", "not reviewed": "not_reviewed" };
+export function reviewsFromText(text) {
+  const reviews = [];
+  for (const line of String(text ?? "").split("\n")) {
+    const m = /^(.+?): (approved|changes requested|not reviewed)(?: \(not opened\))?(?: — ".*")?$/.exec(line.trim());
+    if (m) reviews.push({ path: m[1], decision: DECISIONS[m[2]] });
+  }
+  return reviews;
+}
+
 function areasOfBranches(text) {
   return [...String(text).matchAll(/\bpq\/([a-z]\d+)(?![a-z0-9])/gi)].map((m) => m[1].toLowerCase());
 }
@@ -45,13 +57,27 @@ function unquote(word) {
   return word.replace(/^["']|["']$/g, "");
 }
 
-// The directory a command at `index` runs in: the last `cd` before it.
-function directoryAt(command, index, cwd) {
-  let dir = cwd;
-  for (const m of command.matchAll(/(?:^|[;&|\n(]\s*)cd\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)) {
-    if (m.index < index) dir = unquote(m[1]);
+// Variables the command sets itself, such as `W=/out/worktrees; git -C $W/a1 …`.
+function assignments(command) {
+  const vars = {};
+  for (const m of command.matchAll(/(?:^|[;&|\n(]\s*)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)/g)) vars[m[1]] = unquote(m[2]);
+  return vars;
+}
+
+function expand(word, vars) {
+  return word.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => (name in vars ? vars[name] : whole));
+}
+
+// The directory a command at `index` runs in: each `cd` before it, a relative
+// one taken from the directory before.
+function directoryAt(command, index, cwd, vars) {
+  let dir = cwd ?? "";
+  for (const m of command.matchAll(/(?:^|[;&|\n(]\s*)cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g)) {
+    if (m.index >= index) break;
+    const target = expand(unquote(m[1]), vars);
+    dir = /^[/~$]/.test(target) ? target : `${dir.replace(/\/+$/, "")}/${target}`;
   }
-  return dir ?? "";
+  return dir;
 }
 
 export function createGate({ lead, trustTaskApprovals = false } = {}) {
@@ -100,9 +126,10 @@ export function createGate({ lead, trustTaskApprovals = false } = {}) {
   }
 
   function checkBash(command, cwd) {
+    const vars = assignments(command);
     for (const m of command.matchAll(/\bgit\s+((?:-C\s+(?:"[^"]*"|'[^']*'|\S+)\s+|-c\s+\S+\s+|--[\w-]+(?:=\S+)?\s+)*)([a-z][\w-]*)([^;&|\n]*)/g)) {
       const dashC = /-C\s+("[^"]*"|'[^']*'|\S+)/.exec(m[1]);
-      const dir = dashC ? unquote(dashC[1]) : directoryAt(command, m.index, cwd);
+      const dir = dashC ? expand(unquote(dashC[1]), vars) : directoryAt(command, m.index, cwd, vars);
       const reason = checkGit(m[2], m[3], dir);
       if (reason) return reason;
     }
@@ -116,14 +143,25 @@ export function createGate({ lead, trustTaskApprovals = false } = {}) {
   return {
     approved,
 
-    // `details.reviews` of a review_artifacts result: { path, decision }.
+    // `details.reviews` of a review_artifacts result: { path, decision }. An
+    // approval stands until a later review asks for changes to the same card;
+    // a card left unreviewed changes nothing.
     recordReview(details) {
       for (const review of details?.reviews ?? []) {
         const area = areaOfCard(review.path);
         if (!area) continue;
         if (review.decision === "approved") approved.add(area);
-        else approved.delete(area);
+        else if (review.decision === "changes_requested") approved.delete(area);
       }
+    },
+
+    // Rebuilds the approvals from every review answer in the session, oldest
+    // first. The session's own record is the source on every host: a terminal
+    // answers in the tool's result, and a host that pauses the task rewrites
+    // that result when the task resumes, with no second tool_result event.
+    replaceReviews(texts) {
+      approved.clear();
+      for (const text of texts) this.recordReview({ reviews: reviewsFromText(text) });
     },
 
     // Returns why a call is refused, or null to let it run.

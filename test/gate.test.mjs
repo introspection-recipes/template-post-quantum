@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { areaOfCard, createGate } from "../extensions/lib/gate.mjs";
+import { areaOfCard, createGate, reviewsFromText } from "../extensions/lib/gate.mjs";
 
 const OUT = "/home/u/.introspection/post-quantum/app/20261204T060537Z";
 const CHECKOUT = "/home/u/src/app";
@@ -104,4 +104,42 @@ test("a deployer can vouch for a calling agent's approvals", () => {
   assert.equal(bash(gate, "gh pr create --head pq/a3 --title x"), null);
   assert.match(bash(gate, "gh pr merge 3"), /Nothing is merged/);
   assert.match(bash(gate, "git push origin main"), /default branch/);
+});
+
+const ANSWER = [
+  "Answer: Reviewed 3 files: 2 approved, 1 with changes requested, 0 not reviewed.",
+  "outputs/pq/cards/01-a1-web-front-ends.md: approved",
+  "outputs/pq/cards/02-a2-database.md: changes requested — \"keep P-256 first until June\"",
+  "outputs/pq/cards/03-a3-ssh.md: approved (not opened)",
+].join("\n");
+
+test("a review answer is read from its text, as a paused task's resume delivers it", () => {
+  assert.deepEqual(reviewsFromText(ANSWER), [
+    { path: "outputs/pq/cards/01-a1-web-front-ends.md", decision: "approved" },
+    { path: "outputs/pq/cards/02-a2-database.md", decision: "changes_requested" },
+    { path: "outputs/pq/cards/03-a3-ssh.md", decision: "approved" },
+  ]);
+  assert.deepEqual(reviewsFromText("Awaiting user response."), []);
+});
+
+test("approvals are rebuilt from every review answer in the session", () => {
+  const gate = createGate({ lead: true });
+  gate.replaceReviews(["Awaiting user response."]);
+  assert.match(bash(gate, "git push -u origin pq/a1"), /no recorded approval/);
+  gate.replaceReviews([ANSWER]);
+  assert.equal(bash(gate, "git push -u origin pq/a1"), null);
+  assert.equal(bash(gate, "git push -u origin pq/a3"), null);
+  assert.match(bash(gate, "git push -u origin pq/a2"), /Area A2 has no recorded approval/);
+  const second = "Answer: Reviewed 2 files: 1 approved, 0 with changes requested, 1 not reviewed.\nc/02-a2-database.md: approved\nc/01-a1-web-front-ends.md: not reviewed";
+  gate.replaceReviews([ANSWER, second]);
+  assert.equal(bash(gate, "git push -u origin pq/a2"), null);
+  assert.equal(bash(gate, "git push -u origin pq/a1"), null, "a card left unreviewed keeps its approval");
+});
+
+test("a relative cd and a variable the command sets are followed to the worktree", () => {
+  const gate = lead([card("a1")]);
+  assert.equal(bash(gate, `cd ${OUT}/worktrees && (cd a1 && git add -A && git commit -qm x)`), null);
+  assert.equal(bash(gate, `W=${OUT}/worktrees; git -C $W/a1 add -A && git -C $W/a1 commit -qm x`), null);
+  assert.match(bash(gate, `cd ${CHECKOUT} && (cd src && git add -A)`), /never in the person's checkout/);
+  assert.match(bash(gate, `W=${CHECKOUT}; git -C $W reset --hard`), /never in the person's checkout/);
 });

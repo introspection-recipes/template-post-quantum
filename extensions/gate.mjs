@@ -25,13 +25,34 @@ export default function gate(pi) {
   const decide = createGate({ lead, trustTaskApprovals: process.env.PQ_TRUST_TASK_APPROVALS === "1" });
 
   pi.on("tool_call", (event, ctx) => {
+    if (lead) {
+      const texts = reviewAnswers(ctx);
+      if (texts) decide.replaceReviews(texts);
+    }
     const reason = decide.check(event.toolName, event.input, ctx?.cwd ?? process.cwd());
     if (reason) return { block: true, reason };
   });
 
   if (lead) {
+    // Where the session's record cannot be read, a terminal's answer still
+    // arrives here.
     pi.on("tool_result", (event) => {
       if (event.toolName === "review_artifacts" && !event.isError) decide.recordReview(event.details);
     });
   }
+}
+
+// Every review answer in the session so far, oldest first, or null when the
+// session's record cannot be read.
+function reviewAnswers(ctx) {
+  const entries = ctx?.sessionManager?.getBranch?.();
+  if (!Array.isArray(entries)) return null;
+  const texts = [];
+  for (const entry of entries) {
+    const message = entry?.type === "message" ? entry.message : null;
+    if (message?.role !== "toolResult" || message.toolName !== "review_artifacts" || message.isError) continue;
+    const content = Array.isArray(message.content) ? message.content : [];
+    texts.push(content.filter((part) => part?.type === "text").map((part) => part.text).join("\n"));
+  }
+  return texts;
 }
