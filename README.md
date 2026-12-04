@@ -125,18 +125,11 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
 ### With the CLI
 
-1. Create your own copy of this template, in one of three ways:
+1. Create your own copy of this template:
 
    ```bash
-   # A GitHub repository of yours, cloned here
-   gh repo create your-org/post-quantum --template introspection-recipes/template-post-quantum --private --clone
-
-   # Or a repository the platform hosts on your data plane, seeded from the template; then clone it
-   introspection repositories add post-quantum --provider introspection \
-     --template https://github.com/introspection-recipes/template-post-quantum
-
-   # Or a local copy, which you push to either
    introspection init post-quantum --template template-post-quantum
+   cd post-quantum
    ```
 
    Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
@@ -155,6 +148,13 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
    ```
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
+
+   Commit it, and push your copy to a repository the platform hosts on your data plane; run inside your copy, this pushes it and sets it as `origin`:
+
+   ```bash
+   git add -A && git commit -m "chore: grant the repositories to check"
+   introspection repositories add post-quantum --provider introspection
+   ```
 
 2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
