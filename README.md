@@ -156,6 +156,12 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
    introspection repositories add post-quantum --provider introspection
    ```
 
+   Register each repository you granted with the project, through your GitHub connection:
+
+   ```bash
+   introspection repositories add your-org/your-repo
+   ```
+
 2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
 3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
