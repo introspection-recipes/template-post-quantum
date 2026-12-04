@@ -1,13 +1,9 @@
 name: post-quantum
 path: .
-description: Post-quantum cryptography audit and verified remediation for a granted repository
+description: Post-quantum cryptography audit and verified remediation for the repositories this runtime is granted
 runtime:
   # The model is called through the customer's own endpoint, so source read by
   # the agent goes only to a provider the customer chose (see README).
   llm_mode: byok
-  github:
-    repositories:
-      - your-org/your-repo
-    permissions:
-      contents: write
-      pull_requests: write
+  # No repository is granted here. A deployment adds its own under
+  # runtime.github (see README, "Deploy on the platform"); a local run needs none.

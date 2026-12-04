@@ -69,7 +69,21 @@ Naming a path in the prompt also works from anywhere ("Check ~/src/your-repo"). 
 
 ## Deploy on the platform
 
-1. Replace `your-org/your-repo` in `.introspection/post-quantum.yaml` with the repositories to check. A runtime clones only the repositories its version was built with, so a repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
+1. Deploy your own copy: a repository of yours holding this Recipe, which the Operator can create for you. In its `.introspection/post-quantum.yaml`, grant the repositories to check:
+
+   ```yaml
+   runtime:
+     llm_mode: byok
+     github:
+       repositories:
+         - your-org/your-repo
+       permissions:
+         contents: write # read, for a scan that opens no pull requests
+         pull_requests: write # leave out with contents: read
+   ```
+
+   The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
+
 2. Bind the model endpoint:
 
    ```bash
