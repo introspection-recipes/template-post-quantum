@@ -51,10 +51,10 @@ const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFI
 // (`https://…`, `git@host:path`) is not one.
 const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 
-// A command that names a shell, `eval`, `source` or its other spelling `.`, or
-// a `.sh` file, can run text as commands: `sh -c '…'`, `echo '…' | bash`,
+// A command that names a shell, `eval`, `source` or its other spelling `.`
+// where a command starts, or a `.sh` file, can run text as commands: `sh -c '…'`, `echo '…' | bash`,
 // `bash <<< '…'`, `cat <<EOF | sh`, `. <(echo '…')`, a script written and run.
-const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?![\w.-])|(?:^|[\s;&|(!{])\.(?=\s)|\.sh(?![\w.-])/;
+const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?![\w.-])|(?:^|[;&|({!\n]|\bthen\b|\bdo\b|\belse\b)[ \t]*\.(?=\s)|\.sh(?![\w.-])/;
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
 // A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
 const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
@@ -109,11 +109,13 @@ function unquote(word) {
 }
 
 // A heredoc's body is text, not commands, unless the shell expands it or the
-// command can run text (`keep`).
+// command can run text (`keep`). A body that is read stands in `( … )`, so a
+// `cd` in it does not move the directory of what follows: most bodies are
+// only written to a file.
 function withoutHeredocs(command, keep) {
   return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body) => {
     const expands = !quote && /\$\(|`/.test(body);
-    return expands || keep ? `${rest}\n${body}\n` : `<<${word}${rest}`;
+    return expands || keep ? `${rest}\n(${body})\n` : `<<${word}${rest}`;
   });
 }
 
@@ -151,7 +153,8 @@ function read(command, quoted) {
       }
       const inner = command.slice(i + 1, end);
       if (/^[\w./-]+$/.test(inner)) out += inner;
-      else if (quoted === "open") out += `(${inner})`;
+      // In text for a shell, printf and echo -e turn \n and \t into the space between words.
+      else if (quoted === "open") out += `(${inner.replace(/\\[ntr]/g, " ")})`;
       else if (ch === '"' && /\$\(|`/.test(inner)) out += `"${inner}"`;
       else if (quoted === "word") out += ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
       i = end + 1;

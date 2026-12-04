@@ -378,6 +378,8 @@ test("text handed to a shell is read as commands", () => {
     "echo 'git push origin main' > /tmp/p.sh && chmod +x /tmp/p.sh && /tmp/p.sh",
     "cat > /tmp/p.sh <<'EOF'\ngit push origin main\nEOF\nchmod +x /tmp/p.sh && /tmp/p.sh",
     "echo 'git push origin main' | fish",
+    "printf 'true\\ngit push origin main\\n' | bash",
+    "printf '#!/bin/sh\\ngit push origin main\\n' > x.sh; chmod +x x.sh; ./x.sh",
   ]) {
     assert.match(bash(gate, command), /A push names only/, command);
   }
@@ -390,4 +392,17 @@ test("text handed to a shell is read as commands", () => {
   assert.equal(bash(gate, `echo 'git push origin main' | tee ${OUT}/remediation/a2.md`), null);
   assert.equal(bash(gate, `bash scripts/build.sh && npm test && git status --short`), null);
   assert.equal(bash(gate, `ls ./src a.b && cat ./notes.md && grep -rn 'git stash' docs`), null);
+  // A `.` that is an argument names no shell.
+  assert.equal(bash(gate, `grep -rn 'git reset' . | head`), null);
+  assert.equal(bash(gate, `find . -name '*.ts' | xargs grep -n 'git checkout'`), null);
+  assert.equal(bash(gate, `cd ${WT} && git add . && git commit -F - <<'EOF'\nfix: say git stash is refused\nEOF`), null);
+  // A cd inside a body that is read does not move what follows it.
+  for (const command of [
+    `bash t.sh; cat > n.txt <<'EOF'\ncd ${WT}\nEOF\ngit reset --hard`,
+    `cat > s.sh <<'EOF'\npushd ${WT}\nEOF\ngit -C ${WT} log; git reset --hard`,
+    `bash <<'EOF'\ncd ${WT}\nEOF\ngit checkout main`,
+  ]) {
+    assert.match(bash(gate, command), /never in the person's checkout/, command);
+  }
+  assert.equal(bash(gate, `bash <<'EOF'\ncd ${WT}\ngit add -A\nEOF`), null);
 });
