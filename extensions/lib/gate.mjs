@@ -51,9 +51,9 @@ const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFI
 // (`https://…`, `git@host:path`) is not one.
 const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 
-// A string handed to a shell to run: `sh -c '…'`, `bash -lc "…"`, `eval "…"`.
-const SHELL_STRING = /(?:\b(?:ba|z|da)?sh(?:\s+-\w+)*\s+-\w*c|\beval)\s+$/;
-const SHELL_HEREDOC = /\b(?:ba|z|da)?sh\b[^\n;&|]*$/;
+// A command that names a shell, `eval` or `source` can run text as commands:
+// `sh -c '…'`, `echo '…' | bash`, `bash <<< '…'`, `cat <<EOF | sh`.
+const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k)?sh|eval|source)(?![\w.-])/;
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
 // A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
 const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
@@ -107,23 +107,29 @@ function unquote(word) {
   return word.replace(/^["']|["']$/g, "").replaceAll(FILL, " ");
 }
 
-// A heredoc's body is text, not commands, unless the shell expands it or it is
-// fed to a shell.
-function withoutHeredocs(command) {
-  return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body, at) => {
+// A heredoc's body is text, not commands, unless the shell expands it or the
+// command can run text (`keep`).
+function withoutHeredocs(command, keep) {
+  return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body) => {
     const expands = !quote && /\$\(|`/.test(body);
-    const runs = SHELL_HEREDOC.test(command.slice(0, at));
-    return expands || runs ? `\n${body}\n` : `<<${word}${rest}`;
+    return expands || keep ? `${rest}\n${body}\n` : `<<${word}${rest}`;
   });
 }
 
 // The command with what is not a command taken out of the way: a comment is
 // dropped, and quoted text becomes one word, so a commit message or a search
 // pattern that mentions git starts nothing. A string the shell expands a
-// command in is left as it is, and one handed to a shell to run is opened, so
-// those commands are read.
+// command in is left as it is. In a command that can run text, all quoted
+// text and every heredoc is read as commands: which string reaches the shell
+// is not worked out.
 function prepare(raw) {
-  const command = withoutHeredocs(raw);
+  const runsText = RUNS_TEXT.test(read(withoutHeredocs(raw, false), "drop"));
+  return read(withoutHeredocs(raw, runsText), runsText ? "open" : "word");
+}
+
+// `quoted` says what quoted text becomes: one word, nothing (`drop`), or
+// commands (`open`).
+function read(command, quoted) {
   let out = "";
   let i = 0;
   while (i < command.length) {
@@ -143,10 +149,10 @@ function prepare(raw) {
         break;
       }
       const inner = command.slice(i + 1, end);
-      if (SHELL_STRING.test(out)) out += `(${inner})`;
+      if (/^[\w./-]+$/.test(inner)) out += inner;
+      else if (quoted === "open") out += `(${inner})`;
       else if (ch === '"' && /\$\(|`/.test(inner)) out += `"${inner}"`;
-      else if (/^[\w./-]+$/.test(inner)) out += inner;
-      else out += ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
+      else if (quoted === "word") out += ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
       i = end + 1;
     } else {
       out += ch;
