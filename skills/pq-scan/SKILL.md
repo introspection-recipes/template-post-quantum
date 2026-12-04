@@ -13,7 +13,7 @@ The scan changes nothing in the repository. It reads, runs the code locally wher
 node "<this skill's directory>/scan.mjs" "$CHECKOUT" --out "$OUT/candidates.json" [--exclude <prefix> ...]
 ```
 
-The scanner lists places to read, by path, line and pattern; it never copies a line, and it skips files that usually hold secrets and any file containing a private key. A candidate is never a finding. It misses algorithms chosen by a library default, configuration generated at build time, and anything outside the tree, so a quiet scan proves nothing.
+The scanner lists places to read, by path, line and pattern; it never copies a line, and it skips files that usually hold secrets and any file containing a private key. In a git checkout it reads only the files git tracks or would track, so what `.gitignore` ignores (build output, caches, other worktrees) is never scanned. A candidate is never a finding. It misses algorithms chosen by a library default, configuration generated at build time, and anything outside the tree, so a quiet scan proves nothing.
 
 From `counts.by_top_directory` and the repository's layout, list the product's own modules that have candidates. Note any `skipped.private_key_material`: a private key committed to the repository is a finding for the person, recorded by path, and never opened.
 

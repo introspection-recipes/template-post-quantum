@@ -6,6 +6,7 @@
 //
 // Usage: scan.mjs <repo-dir> --out <candidates.json> [--exclude <path-prefix> ...]
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,18 +92,45 @@ function isExcluded(rel, excludes) {
   return excludes.some((prefix) => rel === prefix || rel.startsWith(`${prefix}/`));
 }
 
-function* walk(root, excludes, dir = root) {
+// In a git work tree, the files git tracks plus untracked ones it does not
+// ignore, so .gitignore (and .git/info/exclude, the global excludes file)
+// keeps build output, caches and virtualenvs out. Null outside a work tree.
+function gitFiles(root) {
+  const result = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    encoding: "buffer",
+    maxBuffer: 256 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) return null;
+  return [...new Set(result.stdout.toString("utf8").split("\0").filter(Boolean))].sort();
+}
+
+function* walkGit(root, excludes, files) {
+  for (const rel of files) {
+    if (isExcluded(rel, excludes)) continue;
+    if (rel.split("/").some((part) => SKIP_DIRS.has(part))) continue;
+    // A tracked file deleted from the work tree, a symlink or a submodule.
+    const stat = fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false });
+    if (stat?.isFile()) yield rel;
+  }
+}
+
+function* walkTree(root, excludes, dir = root) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isSymbolicLink()) continue;
     const rel = path.relative(root, full).split(path.sep).join("/");
     if (isExcluded(rel, excludes)) continue;
     if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) yield* walk(root, excludes, full);
+      if (!SKIP_DIRS.has(entry.name)) yield* walkTree(root, excludes, full);
     } else if (entry.isFile()) {
       yield rel;
     }
   }
+}
+
+function walk(root, excludes) {
+  const files = gitFiles(root);
+  return files ? walkGit(root, excludes, files) : walkTree(root, excludes);
 }
 
 export function scan(root, { exclude = [] } = {}) {
