@@ -67,7 +67,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 | Path the code could take | How it stays in |
 | --- | --- |
-| On their own machine | `introspection local --work-dir <this Recipe>`, run from a folder beside their checkout, checks the checkout the prompt names. Nothing is cloned, and the results go to `outputs/pq/` in that folder. |
+| On their own machine | `introspection local --work-dir <their copy of this Recipe>`, run from inside their checkout, checks it in place. Nothing is cloned, and the results go to `.pq/` in that repository. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
 | Model calls | The default, `llm_mode: managed`, sends them through Introspection's model gateway, outside the boundary. To keep them in, use `llm_mode: byok` and bind an `llm` endpoint inside the boundary (see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok)). Locally, the model the person's Pi uses. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
@@ -86,26 +86,27 @@ pi auth login anthropic       # sign in with your Claude account, or add --api-k
 
 The first run installs the Recipes extension Pi needs; nothing else is required.
 
-**2. Get this Recipe** (once), anywhere outside your repository:
+**2. Make your own copy of this Recipe** (once), in a folder that is not inside a git repository:
 
 ```bash
-git clone https://github.com/introspection-org/recipe-post-quantum ~/.introspection/recipes/post-quantum
+cd ~/src
+introspection init post-quantum --template template-post-quantum
 ```
 
-Run `git -C ~/.introspection/recipes/post-quantum pull` to update it later.
+`init` copies this template without its history into `~/src/post-quantum`, a repository of its own that you can change, commit and later deploy. Run it outside the repository you want checked: inside a git repository, `init` adds the Recipe to that repository instead. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
 **3. Run it from inside the repository you want checked:**
 
 ```bash
 cd ~/src/your-repo
-introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check this repository for post-quantum risks"
+introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
 ```
 
 `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's.
 
 ## Deploy on the platform
 
-1. Create your own copy from this template, and push it to a repository of yours:
+1. Create your own copy from this template, as in step 2 above, and push it to a repository of yours:
 
    ```bash
    introspection init post-quantum --template template-post-quantum
