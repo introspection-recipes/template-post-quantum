@@ -1,0 +1,37 @@
+// Refuses the tool calls lib/gate.mjs names, for every agent of this Recipe,
+// and records the person's approvals from the review step for the lead.
+//
+// PQ_TRUST_TASK_APPROVALS=1, a binding variable only the deployer sets, lets a
+// run started by another agent with its approved areas in the task metadata
+// publish: an extension cannot read that metadata, so the deployer vouches for
+// the caller. Without it such a run writes nothing to the Git host.
+//
+// The import is static: Recipes' loader points a static import of
+// `@introspection-ai/recipes` at the host's copy.
+import { getRecipeSessionContext } from "@introspection-ai/recipes/extensions";
+
+import { createGate } from "./lib/gate.mjs";
+import { isLead } from "./lib/session.mjs";
+
+export default function gate(pi) {
+  let context;
+  try {
+    context = getRecipeSessionContext(pi);
+  } catch {
+    // Not loaded by a Recipe session: register nothing.
+    return;
+  }
+  const lead = isLead(context);
+  const decide = createGate({ lead, trustTaskApprovals: process.env.PQ_TRUST_TASK_APPROVALS === "1" });
+
+  pi.on("tool_call", (event, ctx) => {
+    const reason = decide.check(event.toolName, event.input, ctx?.cwd ?? process.cwd());
+    if (reason) return { block: true, reason };
+  });
+
+  if (lead) {
+    pi.on("tool_result", (event) => {
+      if (event.toolName === "review_artifacts" && !event.isError) decide.recordReview(event.details);
+    });
+  }
+}

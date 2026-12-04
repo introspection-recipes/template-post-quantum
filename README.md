@@ -4,28 +4,43 @@ A Recipe that checks a codebase for public-key cryptography a quantum computer b
 
 ## What the person sees
 
-```text
- "Check my code for post-quantum risks"
-        |
- CONNECT   Which code? A checkout already here, a repository this agent
-           is granted, or connect one: GitHub install, then the repository,
-           each through introspection_open
-        |
- SCAN      Six reader subagents inventory keys and signing, protocols and
-           tokens, transport, dependencies, build and deployment, and
-           shipped extras; the lead runs the code locally where it can.
-           Findings are banded high / medium / low by threat:
-           harvest now, decrypt later (key exchange) or forgery (signatures)
-        |
- REVIEW    At most eight areas to improve, one card each, in review_artifacts:
-           approve, approve with a comment, or request changes
-        |
- FIX       For each approved card: test the unchanged code, make the change
-           on pq/<area>, a verifier subagent tries to break it, and a pull
-           request opens only when it passes. Nobody but a person merges
+```mermaid
+flowchart TD
+    ask(["Check my code for post-quantum risks"]) --> connect
+    connect["CONNECT<br/>Which code? A checkout already here,<br/>a granted repository, or connect one"] --> scan
+    scan["SCAN<br/>The lead maps the code and<br/>runs it locally where it can"] --> readers
+    readers[["READERS, one area each<br/>read and reply with notes<br/>no shell, no writes"]] --> findings
+    findings["FINDINGS<br/>The lead merges the notes, bands them<br/>high, medium or low, and writes the threats"] --> mode{"Report only?"}
+    mode -- yes --> report(["The report is shown.<br/>Nothing is changed"])
+    mode -- no --> review{{"REVIEW<br/>The person decides each card:<br/>approve, comment, or request changes"}}
+    review -- not approved --> skip(["No change for that area"])
+    review -- approved --> fix["FIX<br/>The lead changes the code<br/>in its own worktree"]
+    fix --> verify[["VERIFIER<br/>tries to break the change<br/>reports, never commits"]]
+    verify -- "fails, at most twice" --> fix
+    verify -- passes --> gate{"GATE<br/>Did the review record<br/>an approval for this area?"}
+    gate -- yes --> pr(["Pull request opened on pq/area.<br/>A person merges"])
+    gate -- no --> refused(["Refused"])
 ```
 
 Each card is an outcome the person approves, not a mechanism: what will hold afterwards, where in the code, what changes, what keeps working for clients that have not changed, what they would still do themselves (generate a key, deploy), and how it is checked.
+
+## Who can do what
+
+| Agent | Model | Reads the code | Changes a checkout | Writes to the Git host |
+| --- | --- | --- | --- | --- |
+| Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Pull requests, for approved areas only |
+| Reader | Claude Sonnet 5.5 | Yes | No: it has no shell and no write tool | No |
+| Verifier | Claude Sonnet 5.5 | Yes | Checks a commit out in its own worktree; never commits | No |
+
+Three rules are held by `extensions/gate.mjs`, which refuses the tool call, as well as by the instructions:
+
+- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and it writes only its own file under `verification/`.
+- **Nothing is published without the person's approval.** A push or pull request for `pq/<area>` runs only after the review step returned an approval for that area's card. A report-only run has no approvals, so it publishes nothing. Nobody merges, pushes to the default branch, or pushes with a plain force.
+- **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `stash`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory.
+
+The gate reads commands by name, so a command hidden in a script is not seen. The access a session holds is the boundary that cannot be talked around: the runtime's GitHub grant on the platform, or the person's own login in a local run.
+
+A subagent's run ends when it replies. Only the lead's turns are continued until the summary is written.
 
 ## Package
 
@@ -33,14 +48,15 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 | --- | --- |
 | `SYSTEM.md` | Trust, scope and the in-boundary rules |
 | `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the two subagents |
-| `agents/pqc-reader.yaml` | Reads one area and writes notes; never edits |
+| `agents/pqc-reader.yaml` | Reads one area and replies with its notes; it cannot change anything |
 | `agents/pqc-verifier.yaml` | Checks a change it did not write, in its own worktree, and tries to show it fails |
 | `skills/pq-connect` | Find or connect the code; set up the output outside the checkout |
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text) and `validate.mjs` (the findings contract) |
 | `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
-| `extensions/continue-until.mjs` | Keeps a long check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). The same file as slack-coding-agent's, but with its own done signal |
+| `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
+| `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above, and records the review's approvals; the decisions are in `lib/gate.mjs` |
 
 The scripts are plain Node.js with no dependencies, so the output files are checked by code rather than by the model: at most eight areas, each finding in one area, no source text or key material in a finding, and a `summary.json` another agent can read.
 
@@ -98,7 +114,7 @@ Naming a path in the prompt also works from anywhere ("Check ~/src/your-repo"). 
 
 ## Run it from another agent
 
-A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
+A task with `"pq": {"mode": "delegated"}` in its metadata asks nothing: it scans, writes the cards, and ends with every area `pending`. The calling agent shows the cards to its person and starts a second task with `"pq": {"approved": ["A1", "A3"]}` to fix those. Both read and write the same files, and `summary.json` is what the caller reads. The fix task publishes only where the deployer has set the binding variable `PQ_TRUST_TASK_APPROVALS=1` on the runtime: the gate cannot read task metadata, so the deployer vouches for the calling agent's approvals. Without it the task writes nothing to the Git host. [`docs/harden-integration.md`](docs/harden-integration.md) is the proposal for the Operator's harden scan and onboarding.
 
 ## Develop
 
