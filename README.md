@@ -131,10 +131,10 @@ First register each repository you want checked with the project, through your G
 introspection repositories add your-org/your-repo
 ```
 
-1. Create your own copy of this template:
+1. Create your own GitHub repository from this template, cloned here:
 
    ```bash
-   introspection init post-quantum --template template-post-quantum
+   gh repo create your-org/post-quantum --template introspection-recipes/template-post-quantum --private --clone
    cd post-quantum
    ```
 
@@ -155,12 +155,13 @@ introspection repositories add your-org/your-repo
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
 
-   Commit it, and push your copy to a repository the platform hosts on your data plane; run inside your copy, this pushes it and sets it as `origin`:
+   Commit it and push:
 
    ```bash
-   git add -A && git commit -m "chore: grant the repositories to check"
-   introspection repositories add post-quantum --provider introspection
+   git commit -am "chore: grant the repositories to check" && git push
    ```
+
+   The GitHub App must reach your new repository too: with access to selected repositories only, add it there.
 
 2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
