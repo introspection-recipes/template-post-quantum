@@ -133,7 +133,7 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
    REPO=your-org/your-repo   # the repository to check
    introspection repositories add "$REPO"
-   perl -pi -e "s#your-org/your-repo#$REPO#" .introspection/post-quantum.yaml
+   sed -i.bak "s#your-org/your-repo#$REPO#" .introspection/post-quantum.yaml && rm .introspection/post-quantum.yaml.bak
 
    git add -A && git commit -m "chore: check $REPO"
    git remote add origin git@github.com:${REPO%%/*}/post-quantum.git   # an empty repository you created on GitHub
