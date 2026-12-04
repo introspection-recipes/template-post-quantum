@@ -131,10 +131,10 @@ First register each repository you want checked with the project, through your G
 introspection repositories add your-org/your-repo
 ```
 
-1. Create your own GitHub repository from this template, cloned here:
+1. Create your own copy of this template, a local git repository:
 
    ```bash
-   gh repo create your-org/post-quantum --template introspection-recipes/template-post-quantum --private --clone
+   introspection init post-quantum --template template-post-quantum
    cd post-quantum
    ```
 
@@ -155,10 +155,12 @@ introspection repositories add your-org/your-repo
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
 
-   Commit it and push:
+   Commit it, and push it to an empty repository you create on GitHub (no README):
 
    ```bash
-   git commit -am "chore: grant the repositories to check" && git push
+   git add -A && git commit -m "chore: grant the repositories to check"
+   git remote add origin git@github.com:your-org/post-quantum.git
+   git push -u origin main
    ```
 
    The GitHub App must reach your new repository too: with access to selected repositories only, add it there.
