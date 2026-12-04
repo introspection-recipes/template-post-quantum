@@ -16,11 +16,11 @@
 //
 // Pure: no Pi imports, so it is tested directly.
 
-// Where pq-connect puts the output folder: `outputs/pq/` on the platform and
-// beside a local checkout, `~/.introspection/post-quantum/<name>/<time>/` for a
-// local run started inside one. A variable the command does not set itself is
-// no path: each bash call is a new shell.
-const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.introspection/post-quantum/[^/]+/[^/]+)`;
+// Where pq-connect puts the output folder: `outputs/pq/` on the platform, and
+// `.pq/` inside the checkout for a local run (git ignores it through
+// .git/info/exclude). A variable the command does not set itself is no path:
+// each bash call is a new shell.
+const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.pq)`;
 const WORKTREE = new RegExp(`${OUT_DIR}/worktrees/`);
 const VERIFICATION = new RegExp(`${OUT_DIR}/verification/`);
 

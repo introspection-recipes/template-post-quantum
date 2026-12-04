@@ -53,7 +53,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the two subagents |
 | `agents/pqc-reader.yaml` | Reads one area and replies with its notes; it cannot change anything |
 | `agents/pqc-verifier.yaml` | Checks a change it did not write, in its own worktree, and tries to show it fails |
-| `skills/pq-connect` | Find or connect the code; set up the output outside the checkout |
+| `skills/pq-connect` | Find or connect the code; set up the output where git never tracks it |
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
 | `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
@@ -72,19 +72,36 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 | Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. `llm_mode: managed` sends them through Introspection's model gateway, outside the boundary. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
 | GitHub | The code already lives there (or on GitHub Enterprise Server inside the firewall). The agent reads it and writes only `pq/*` branches and pull requests, which describe their change and never the findings. |
-| The results | Only in the output directory, outside the checkout: the task's output files on the platform, or the local folder above. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
+| The results | Only in the output directory: the task's output files on the platform, or `.pq/` in the repository locally, which the agent adds to `.git/info/exclude` so no commit or push can carry it. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
 | Web and live systems | None. No web research and no probes of the organization's running systems: findings are `code` or `local_run`, never `live`. |
 
 ## Run it on your own machine
 
-Start in a folder beside the checkout, name the checkout in the prompt, and point `--work-dir` at this Recipe. Pi runs in the directory you start it from, and the Recipe is found from `--work-dir`:
+**1. Install the Introspection CLI and Pi** (once; needs Node.js 24 or later):
 
 ```bash
-mkdir -p ~/pq-check && cd ~/pq-check
-introspection local --work-dir ~/src/recipe-post-quantum -- "Check ~/src/your-repo for post-quantum risks. Skip apps/legacy-vpn."
+npm install -g @introspection-ai/cli @earendil-works/pi-coding-agent
+pi auth login anthropic       # sign in with your Claude account, or add --api-key
 ```
 
-The terminal shows only files under the folder it was started in, so this is what lets it show the review cards and the report: the results land in `outputs/pq/` in that folder, never inside your checkout. Started from inside the checkout instead, it can only write the report to `~/.introspection/post-quantum/<repo>/<timestamp>/` for you to open, and says so first. Paths you ask it to skip are recorded in `run.json` and listed in `THREATS.md`. The model is your local Pi configuration's.
+The first run installs the Recipes extension Pi needs; nothing else is required.
+
+**2. Get this Recipe** (once), anywhere outside your repository:
+
+```bash
+git clone https://github.com/introspection-org/recipe-post-quantum ~/.introspection/recipes/post-quantum
+```
+
+Run `git -C ~/.introspection/recipes/post-quantum pull` to update it later.
+
+**3. Run it from inside the repository you want checked:**
+
+```bash
+cd ~/src/your-repo
+introspection local --work-dir ~/.introspection/recipes/post-quantum -- "Check this repository for post-quantum risks"
+```
+
+`--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's.
 
 ## Deploy on the platform
 
