@@ -64,7 +64,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 | Path the code could take | How it stays in |
 | --- | --- |
-| On their own machine | `introspection local --work-dir <this Recipe>`, run from inside their checkout, checks that checkout. Nothing is cloned, and the results go to `~/.introspection/post-quantum/`. |
+| On their own machine | `introspection local --work-dir <this Recipe>`, run from a folder beside their checkout, checks the checkout the prompt names. Nothing is cloned, and the results go to `outputs/pq/` in that folder. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
 | Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
@@ -74,14 +74,14 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 
 ## Run it on your own machine
 
-Start in the checkout to check and point `--work-dir` at this Recipe. Pi runs in the directory you start it from, and the Recipe is found from `--work-dir`:
+Start in a folder beside the checkout, name the checkout in the prompt, and point `--work-dir` at this Recipe. Pi runs in the directory you start it from, and the Recipe is found from `--work-dir`:
 
 ```bash
-cd ~/src/your-repo
-introspection local --work-dir ~/src/recipe-post-quantum -- "Check this repository for post-quantum risks. Skip apps/legacy-vpn."
+mkdir -p ~/pq-check && cd ~/pq-check
+introspection local --work-dir ~/src/recipe-post-quantum -- "Check ~/src/your-repo for post-quantum risks. Skip apps/legacy-vpn."
 ```
 
-Naming a path in the prompt also works from anywhere ("Check ~/src/your-repo"). Paths you ask it to skip are recorded in `run.json` and listed in `THREATS.md`. The model is your local Pi configuration's, and the results land in `~/.introspection/post-quantum/<repo>/<timestamp>/`.
+The terminal shows only files under the folder it was started in, so this is what lets it show the review cards and the report: the results land in `outputs/pq/` in that folder, never inside your checkout. Started from inside the checkout instead, it can only write the report to `~/.introspection/post-quantum/<repo>/<timestamp>/` for you to open, and says so first. Paths you ask it to skip are recorded in `run.json` and listed in `THREATS.md`. The model is your local Pi configuration's.
 
 ## Deploy on the platform
 
