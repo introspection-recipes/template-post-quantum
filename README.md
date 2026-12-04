@@ -125,37 +125,26 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
 ### With the CLI
 
-1. Create your own copy of this template, a local git repository:
+1. Create your own copy of this template, grant it the repository to check, and push it to GitHub:
 
    ```bash
    introspection init post-quantum --template template-post-quantum
    cd post-quantum
+
+   REPO=your-org/your-repo   # the repository to check
+   introspection repositories add "$REPO"
+   perl -pi -e "s#your-org/your-repo#$REPO#" .introspection/post-quantum.yaml
+
+   git add -A && git commit -m "chore: check $REPO"
+   git remote add origin git@github.com:${REPO%%/*}/post-quantum.git   # an empty repository you created on GitHub
+   git push -u origin main
    ```
+
+   To check several repositories, add each one and list it under `runtime.github.repositories` in `.introspection/post-quantum.yaml`.
 
    Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
-   Register each repository to check with `introspection repositories add your-org/your-repo`, and grant it in `.introspection/post-quantum.yaml`:
-
-   ```yaml
-   runtime:
-     llm_mode: managed
-     github:
-       repositories:
-         - your-org/your-repo
-       permissions:
-         contents: write # read, for a scan that opens no pull requests
-         pull_requests: write # leave out with contents: read
-   ```
-
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
-
-   Commit it, and push it to an empty repository you create on GitHub (no README):
-
-   ```bash
-   git add -A && git commit -m "chore: grant the repositories to check"
-   git remote add origin git@github.com:your-org/post-quantum.git
-   git push -u origin main
-   ```
 
    The GitHub App must reach your new repository too: with access to selected repositories only, add it there.
 
