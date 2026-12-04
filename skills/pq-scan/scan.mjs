@@ -49,6 +49,14 @@ export const PATTERNS = [
     re: /publicEncrypt|privateDecrypt|openpgp|\bgpg\b.*--encrypt|age-encryption|\bJWE\b|sealed_?box|crypto_box|hpke/i },
   { id: "tls-settings", family: "TLS", role: "key_exchange",
     re: /ssl_ecdh_curve|ssl_ciphers|ssl_protocols|ecdh_curves|ecdhCurve|CurvePreferences|curvePreferences|cipher_suites|tls_minimum_protocol_version|minVersion|MinVersion|SSL_CTX_set1_(groups|curves)|set_ecdh_curve|tls\.Config\{|create_default_context|SSLContext/ },
+  // Servers' own TLS settings: PostgreSQL, PgBouncer, Redis and Valkey, MySQL
+  // and MariaDB, MongoDB, Apache httpd, HAProxy, openssl.cnf, the JDK, Go, Erlang.
+  { id: "server-tls", family: "TLS", role: "key_exchange",
+    re: /\bssl_groups\b|\b(client|server)_tls_(sslmode|ecdhcurve|protocols|ciphers)\b|^\s*tls-(port|protocols|ciphers|ciphersuites|auth-clients)\b|\btls_version\b|\btls_ciphersuites\b|\bssl_cipher\b|\bnet\.tls\b|\b(require|prefer|allow)TLS\b|SSLOpenSSLConfCmd|\bSSLCipherSuite\b|ssl-default-(bind|server)-(curves|ciphers|ciphersuites)|^\s*bind\b.*\bcurves\b|^\s*Groups\s*=|jdk\.tls\.namedGroups|tlsmlkem|supported_groups/ },
+  // Connections to databases, caches and brokers, and options that skip
+  // certificate checks.
+  { id: "tls-client", family: "TLS", role: "key_exchange",
+    re: /\bsslmode\b|rediss:\/\/|InsecureSkipVerify|rejectUnauthorized\s*:\s*false|CERT_NONE|tlsInsecure|tlsAllowInvalidCertificates|ssl_cert_reqs|NODE_TLS_REJECT_UNAUTHORIZED/ },
   { id: "ssh-settings", family: "SSH", role: "key_exchange",
     re: /KexAlgorithms|HostKeyAlgorithms|PubkeyAcceptedAlgorithms|PubkeyAcceptedKeyTypes|^\s*HostKey\s/ },
   { id: "x509", family: "X509", role: "signature",

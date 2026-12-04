@@ -18,7 +18,7 @@ In this order, and stop at the first that applies:
 
 Then record the commit: `git -C <checkout> rev-parse HEAD`. Every finding cites this commit.
 
-**Paths to leave out.** When the person names paths not to check ("skip the Fly provisioning code"), turn each into a repository-relative path prefix, record them as `exclude` in `run.json`, and pass each to the scanner as `--exclude`. Findings never cite an excluded path, and `THREATS.md` lists what was left out.
+**Paths to leave out.** When the person names paths not to check ("skip the legacy VPN code"), turn each into a repository-relative path prefix, record them as `exclude` in `run.json`, and pass each to the scanner as `--exclude`. Findings never cite an excluded path, and `THREATS.md` lists what was left out.
 
 ## 2. Otherwise, ask the person to connect it
 
