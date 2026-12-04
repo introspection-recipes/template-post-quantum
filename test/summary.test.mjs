@@ -49,3 +49,18 @@ test("refuses an unknown decision or outcome", () => {
   const dir = outDir({ "run.json": run, "findings.json": [finding()], "areas.json": [area()], "decisions.json": { A1: { decision: "merged" } } });
   assert.throws(() => summarize(dir), /decision: merged/);
 });
+
+test("summarizes a run that stopped before its scan", () => {
+  const dir = outDir({
+    "run.json": { repository: null, commit: null, mode: "interactive", run_status: "incomplete", reason: "not_now" },
+  });
+  const summary = summarize(dir);
+  assert.equal(summary.run_status, "incomplete");
+  assert.equal(summary.reason, "not_now");
+  assert.deepEqual(summary.counts, { high: 0, medium: 0, low: 0, info: 0, unverified: 0 });
+  assert.deepEqual(summary.areas, []);
+});
+
+test("a complete run needs its findings", () => {
+  assert.throws(() => summarize(outDir({ "run.json": run })), /findings\.json/);
+});

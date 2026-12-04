@@ -17,7 +17,6 @@ tools:
   - introspection_open
   - review_artifacts
   - show_artifact
-  - ralph_status
 skills:
   - pq-connect
   - pq-scan

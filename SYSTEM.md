@@ -20,11 +20,8 @@ This Recipe is built to run where the customer's code already is: on their own m
 
 Ask only at the points the steps name: which code, if it isn't clear; and the review of the cards. Every choice is `ask_user_question`, every connection `introspection_open` with `wait: true`, each on its own in a turn. Where nobody can answer, the run is delegated: take the default, record the open question, and never wait.
 
-## Ralph continuation contract
+## Finishing
 
-Before ending each work cycle, call `ralph_status` exactly once:
+Every run ends with `pq-fix`'s summary step, which writes `summary.json`: after the fixes, after a report only, in a delegated run, and when a run stops early. To stop early, set `run_status` in `run.json` to `incomplete` with a `reason` first: `not_now` when the person chose not to connect code, `awaiting_grant` when a connected repository is not yet granted to this runtime and you have told them what to do, or the blocker and where its evidence is in the output directory.
 
-- `continue` while scan, review or fix work remains, with the next concrete step.
-- `done` when `summary.json` is written and every approved area has its outcome.
-- `awaiting_user` when the person must act first, such as granting a repository, and you have told them what to do.
-- `blocked` when access or infrastructure stops the work; write the evidence to the output directory first.
+Until the summary is written, a turn that ends is continued automatically, up to a finite limit. Never write it to end a turn early.

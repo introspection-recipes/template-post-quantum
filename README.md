@@ -40,7 +40,7 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 | `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
-| `extensions/ralph-loop.mjs` | Keeps a long check going across turns until it reports `done`, `blocked` or `awaiting_user` |
+| `extensions/continue-until.mjs` | Keeps a long check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). The same file as slack-coding-agent's, but with its own done signal |
 
 The scripts are plain Node.js with no dependencies, so the output files are checked by code rather than by the model: at most eight areas, each finding in one area, no source text or key material in a finding, and a `summary.json` another agent can read.
 
