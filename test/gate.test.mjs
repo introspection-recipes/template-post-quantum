@@ -315,6 +315,8 @@ test("a command is read wherever it stands", () => {
     "echo it\\'s; git push origin main; echo 'x'",
     "# don't stop here\ngit push origin main\necho 'done'",
     '"git" push origin main',
+    "git >/dev/null push origin main",
+    "git 2> /tmp/log push origin main",
     "\\git push origin main",
     "git push \\\n  origin main",
     "bash <<EOF\ngit push origin main\nEOF",
@@ -322,6 +324,8 @@ test("a command is read wherever it stands", () => {
     assert.match(bash(gate, command), /A push names only/, command);
   }
   assert.match(bash(gate, "if gh pr merge 3; then :; fi"), /Nothing is merged/);
+  assert.match(bash(gate, "gh 2>/dev/null pr merge 3"), /Nothing is merged/);
+  assert.match(bash(gate, "echo `git stash`"), /git stash is refused/);
   assert.match(bash(gate, "while ! gh auth logout; do :; done"), /gh auth logout is refused/);
   assert.match(bash(gate, `if git commit -am x; then :; fi`), /never in the person's checkout/);
   const helper = createGate({ lead: false });

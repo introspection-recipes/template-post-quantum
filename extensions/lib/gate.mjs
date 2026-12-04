@@ -55,7 +55,8 @@ const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 const SHELL_STRING = /(?:\b(?:ba|z|da)?sh(?:\s+-\w+)*\s+-\w*c|\beval)\s+$/;
 const SHELL_HEREDOC = /\b(?:ba|z|da)?sh\b[^\n;&|]*$/;
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
-const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)])*)`;
+// A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
+const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
 // `git` or `gh` as a word, wherever it stands: after `if`, a wrapper, a path.
 const GIT = new RegExp(String.raw`(?<![\w.-])git(?=\s)${TAIL}`, "g");
 const GH = new RegExp(String.raw`(?<![\w.-])gh(?=\s)${TAIL}`, "g");
@@ -219,12 +220,15 @@ function under(pattern, path) {
   return resolved !== null && pattern.test(resolved);
 }
 
-// The words of a command's tail, up to the first redirection.
+// The words of a command's tail, without its redirections, which the shell
+// takes wherever they stand (`git >/dev/null push origin main`).
 function words(tail) {
   const out = [];
+  let target = false;
   for (const m of tail.matchAll(/"[^"]*"|'[^']*'|\S+/g)) {
-    if (/^\d*[<>]/.test(m[0])) break;
-    out.push(unquote(m[0]));
+    if (target) target = false;
+    else if (/^\d*(?:<<?<?|>>?|&>>?|<>)-?$/.test(m[0])) target = true;
+    else if (!/^\d*[<>]|^&>/.test(m[0])) out.push(unquote(m[0]));
   }
   return out;
 }
