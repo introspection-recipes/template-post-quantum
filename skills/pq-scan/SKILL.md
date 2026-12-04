@@ -5,7 +5,7 @@ description: "Second step of a post-quantum check: inventory every use of quantu
 
 # Post-quantum: scan
 
-The scan changes nothing in the repository. It reads, observes what the unchanged code does, and writes only to `$OUT`. It never tests a fix, a proposed configuration, or another repository: that waits for the review. Read `post-quantum-targets` first: it holds the roles, the bands and the targets this step uses.
+The scan changes nothing in the repository. It reads, observes what the unchanged code does, and writes only to `$OUT`. It never tests a fix, a proposed configuration, or another repository: that waits for the review. Read `ref-pq-targets` first: it holds the roles, the bands and the targets this step uses.
 
 ## 1. Map the code
 
@@ -51,8 +51,8 @@ For each finding, from the readers' notes and your own reading:
 - **role** and **threat**: `harvest_now_decrypt_later` for key exchange and public-key encryption, `forgery` for signatures, `none` for a hybrid or post-quantum use.
 - **trusted_by**: what falls if this key is broken, and what stays isolated. A key several systems trust (a private CA, a single sign-on signing key, a release key, a shared token key) ranks above the same use in one system.
 - **reach**: `internal` when the organization runs every party to the connection or token, `partner` or `public` when an outside party is one of them, `unknown` otherwise. Decide it from who connects, not where the code lives.
-- **band**, by `post-quantum-targets`. **verdict** `confirmed` when you or a reader read it at the pinned commit; `unverified` with a `check` that settles it otherwise.
-- **target**: the kind of change from `post-quantum-targets`, in one sentence, naming a blocker only when the pinned versions already show one; whether the target is reachable is checked after approval.
+- **band**, by `ref-pq-targets`. **verdict** `confirmed` when you or a reader read it at the pinned commit; `unverified` with a `check` that settles it otherwise.
+- **target**: the kind of change from `ref-pq-targets`, in one sentence, naming a blocker only when the pinned versions already show one; whether the target is reachable is checked after approval.
 
 Write `$OUT/findings.json` in rank order, ids `F-001` upward, then:
 

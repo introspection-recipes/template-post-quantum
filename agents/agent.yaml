@@ -22,7 +22,7 @@ skills:
   - pq-scan
   - pq-review
   - pq-fix
-  - post-quantum-targets
+  - ref-pq-targets
 subagents:
   - pqc-reader
   - pqc-verifier

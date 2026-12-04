@@ -1,5 +1,5 @@
 ---
-name: post-quantum-targets
+name: ref-pq-targets
 description: Reference for the post-quantum steps - which public-key uses are at risk and why, how a finding is banded, and the migration target for each kind of use, including the Envoy ML-DSA-65 external authorizer for service and edge tokens. Read it when classifying, banding or choosing a fix.
 ---
 

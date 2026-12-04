@@ -9,7 +9,7 @@ tools:
   - find
   - ls
 skills:
-  - post-quantum-targets
+  - ref-pq-targets
 system_instructions:
   mode: append
   content: |
