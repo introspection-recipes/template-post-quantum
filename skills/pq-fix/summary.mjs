@@ -2,8 +2,9 @@
 // Writes summary.json, the result another agent reads, from the validated
 // output directory. Titles only: no places, no evidence.
 //
-// Usage: summary.mjs <out-dir>   (reads run.json, findings.json, and
-//                                 areas.json and decisions.json when present)
+// Usage: summary.mjs <out-dir>   (reads run.json; findings.json, required
+//                                 for a complete run; areas.json and
+//                                 decisions.json when present)
 
 import fs from "node:fs";
 import path from "node:path";
@@ -23,7 +24,8 @@ function read(outDir, name, fallback) {
 
 export function summarize(outDir) {
   const run = read(outDir, "run.json");
-  const findings = read(outDir, "findings.json");
+  // A run that stopped before its scan has no findings to read.
+  const findings = read(outDir, "findings.json", run.run_status === "complete" ? undefined : []);
   const areas = read(outDir, "areas.json", []);
   const decisions = read(outDir, "decisions.json", {});
 

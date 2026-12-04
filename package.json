@@ -30,7 +30,7 @@
       "./prompts/*.md"
     ],
     "extensions": [
-      "./extensions/ralph-loop.mjs"
+      "./extensions/continue-until.mjs"
     ]
   }
 }
