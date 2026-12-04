@@ -45,7 +45,7 @@ Within a band: on by default first, then harvest-now-decrypt-later before forger
 
 ## Targets
 
-The smallest change that reaches the target wins. Add the post-quantum option alongside the classical one, then switch, then remove the classical one in a later change. Never design your own hybrid: use one the protocol standard and the installed library define. A larger classical key is never the target; offer it only as a stopgap, labelled as one.
+The smallest change that reaches the target wins. Add the post-quantum option alongside the classical one, then switch, then remove the classical one in a later change, following [Transition window](#transition-window). Never design your own hybrid: use one the protocol standard and the installed library define. A larger classical key is never the target; offer it only as a stopgap, labelled as one.
 
 | Use | Target | Check before proposing |
 | --- | --- | --- |
@@ -62,6 +62,19 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 | Release and artifact signing | A second signature with ML-DSA or SLH-DSA where the format allows it; verifiers first | The signing tool's version |
 | A library default | Often already hybrid after an upgrade: test first | The installed version |
 | Nothing available yet | `wait`: what is awaited and when to look again; meanwhile shorter key and token lifetimes | |
+
+## Transition window
+
+Every change that brings in a post-quantum algorithm keeps the classical one working beside it, both forwards and backwards, for a transition window: a verifier that learns ML-DSA-65 still accepts RS256, and an issuer that can sign ML-DSA-65 still signs RS256 until someone turns it over. Old clients, tokens already issued, data already written and services not yet deployed keep working at every step, and every step can be rolled back by configuration alone.
+
+- **One switch decides it.** Put the choice in the repository's own configuration: its feature-flag system, settings module, environment variables, config file or Helm values, whichever it already uses for similar settings. Only when it has none, use one named constant in one module. Every place that signs, verifies, encrypts, decrypts or negotiates reads that one setting; never scatter separate `if` checks or literals across call sites.
+- **Accepting and producing are separate.** Readers (verifiers, decrypters, servers) take the list of algorithms they accept; writers (issuers, encrypters, clients) take the one they produce. For RS256 to ML-DSA-65, for example: `JWT_ACCEPTED_ALGORITHMS=RS256,ML-DSA-65` and `JWT_SIGNING_ALGORITHM=RS256`. The rollout is then: deploy every reader with both accepted; switch writers to `ML-DSA-65`; once nothing classical remains in use, remove `RS256` in a follow-up change.
+- **Defaults keep today's behaviour.** Merging and deploying the change alone changes nothing a client sees; a person flips the switch. Where accepting the new algorithm beside the old cannot break anything, the reader may default to accepting both, and the pull request says so.
+- **A hybrid key exchange is already both.** A group list with `X25519MLKEM768` first and the classical groups after it is the transition; make that list configurable where it is not, and leave the classical groups in.
+- **Mark the classical path for removal.** Put a comment at each place the follow-up change will delete, in the repository's comment style: `PQ-TRANSITION(<area-id>): remove RS256 once every issuer signs ML-DSA-65`. The follow-up change finds them all with one search.
+- **Show when the classical path is still used.** Where the code already logs or counts verifications, handshakes or decryptions, record which algorithm each one used, so the person can see when the classical path has gone quiet.
+- **Test every setting** the rollout passes through: classical only (today), both accepted, post-quantum only, and an algorithm outside the list refused.
+- **Plan the removal in the pull request.** Its body has a section, "Removing the classical path", that names the switch, the order to flip it in, how to tell it is safe to remove (every client moved, the longest-lived classical token or certificate expired, the classical path unused for a stated time), and what the follow-up change deletes: the marked places, the classical keys and the tests for them.
 
 ## Internal systems first
 
