@@ -51,9 +51,10 @@ const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFI
 // (`https://…`, `git@host:path`) is not one.
 const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
 
-// A command that names a shell, `eval` or `source` can run text as commands:
-// `sh -c '…'`, `echo '…' | bash`, `bash <<< '…'`, `cat <<EOF | sh`.
-const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k)?sh|eval|source)(?![\w.-])/;
+// A command that names a shell, `eval`, `source` or its other spelling `.`, or
+// a `.sh` file, can run text as commands: `sh -c '…'`, `echo '…' | bash`,
+// `bash <<< '…'`, `cat <<EOF | sh`, `. <(echo '…')`, a script written and run.
+const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?![\w.-])|(?:^|[\s;&|(!{])\.(?=\s)|\.sh(?![\w.-])/;
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
 // A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
 const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
