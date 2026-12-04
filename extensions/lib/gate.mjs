@@ -56,6 +56,7 @@ const CD = new RegExp(`(?:^|[;&|\\n(])\\s*(?:cd|pushd)\\s+(${WORD})`, "g");
 const ASSIGN = /(?:^|[;&|\n(]\s*)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]*)/g;
 // Stands in for a space or a separator inside quoted text.
 const FILL = "\u0001";
+const ONLY_LEAD_BRANCHES = "Only the lead makes or changes branches. Check a commit out detached, and put what you would change in your report.";
 
 // cards.mjs names a card `NN-<area id>-<slug>.md`, and pq-fix's branch for
 // that area is `pq/<area id>`.
@@ -233,8 +234,10 @@ export function createGate({ lead, taskApproved = [] } = {}) {
     const names = rest.filter((w) => !w.startsWith("-"));
     const removes = flags.some((f) => /^(-[dDmM]|--delete|--move)$/.test(f));
     const forces = flags.some((f) => /^(-f|--force)$/.test(f));
+    // A name with no option that lists makes a branch.
+    const makes = names.length > 0 && !flags.some((f) => /^(-l|-a|-r|--list|--all|--remotes|--contains|--no-contains|--merged|--no-merged|--points-at)/.test(f));
+    if (!lead && (removes || forces || makes)) return ONLY_LEAD_BRANCHES;
     if (!removes && !forces) return null;
-    if (!lead) return "Only the lead changes branches. Put what you would change in your report.";
     // Forcing a branch names it first and where it goes second.
     const other = (removes ? names : names.slice(0, 1)).find((name) => !/^pq\//.test(name));
     return other ? `git branch changes ${other}, which is the person's. Only pq/ branches are yours to change.` : null;
@@ -243,6 +246,7 @@ export function createGate({ lead, taskApproved = [] } = {}) {
   function checkWorktree(rest, dir, vars) {
     const [action, ...args] = rest;
     if (!["add", "remove", "move"].includes(action)) return null;
+    if (!lead && args.some((w) => /^(-b|-B|--orphan)$/.test(w))) return ONLY_LEAD_BRANCHES;
     const paths = [];
     for (let i = 0; i < args.length; i++) {
       if (/^(-b|-B|--reason)$/.test(args[i])) i++;
@@ -265,6 +269,9 @@ export function createGate({ lead, taskApproved = [] } = {}) {
     if (!lead && verb === "commit") return "Only the lead commits. Put what you would change in your report.";
     if (!under(WORKTREE, dir)) {
       return `git ${verb} changes a checkout. Do it in a worktree under the output folder's worktrees/ directory, never in the person's checkout.`;
+    }
+    if (!lead && (verb === "checkout" || verb === "switch") && rest.some((w) => /^(-b|-B|-c|-C|--create|--force-create|--orphan)$/.test(w))) {
+      return ONLY_LEAD_BRANCHES;
     }
     if (verb === "checkout" || verb === "switch") {
       // -B and -C move a branch that exists, and branches are shared with the person's checkout.

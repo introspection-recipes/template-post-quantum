@@ -26,7 +26,12 @@ test("a subagent cannot commit, push, change a branch or use gh", () => {
   const gate = createGate({ lead: false });
   assert.match(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git commit -m x`), /Only the lead commits/);
   assert.match(bash(gate, "git push -u origin pq/a1"), /Only the lead pushes/);
-  assert.match(bash(gate, "git branch -D pq/a1"), /Only the lead changes branches/);
+  assert.match(bash(gate, "git branch -D pq/a1"), /Only the lead makes or changes branches/);
+  assert.match(bash(gate, "git branch mine"), /Only the lead makes or changes branches/);
+  assert.match(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git checkout -b mine`), /Only the lead makes or changes branches/);
+  assert.match(bash(gate, `git -C ${OUT}/worktrees/verify-a1 switch -c mine`), /Only the lead makes or changes branches/);
+  assert.match(bash(gate, `git worktree add -b mine ${OUT}/worktrees/verify-a1 abc123`), /Only the lead makes or changes branches/);
+  assert.equal(bash(gate, "git branch --list 'pq/*' && git branch -a --contains abc123 && git branch --show-current"), null);
   assert.match(bash(gate, "gh pr create --head pq/a1 --title x"), /Only the lead uses gh/);
   assert.match(bash(gate, "gh pr list"), /Only the lead uses gh/);
 });
