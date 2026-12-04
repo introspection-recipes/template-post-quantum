@@ -1,0 +1,11 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: internal-api
+spec:
+  jwt:
+    providers:
+      - name: control
+        issuer: https://control.internal
+        remoteJWKS:
+          uri: https://control.internal/.well-known/jwks.json

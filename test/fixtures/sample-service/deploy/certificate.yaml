@@ -1,0 +1,11 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: cache-server
+spec:
+  secretName: cache-server-tls
+  issuerRef:
+    name: internal-ca
+  privateKey:
+    algorithm: ECDSA
+    size: 256

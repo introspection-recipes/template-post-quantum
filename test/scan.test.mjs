@@ -21,6 +21,12 @@ test("finds token signing, ECDH, TLS and SSH settings by path and line", () => {
   assert.ok(at(result, "deploy/sshd_config").some((c) => c.pattern === "ssh-settings" && c.line === 1));
 });
 
+test("finds cert-manager key algorithms and Envoy Gateway JWT checks", () => {
+  const result = scan(SAMPLE);
+  assert.ok(at(result, "deploy/certificate.yaml").some((c) => c.pattern === "cert-manager-key" && c.line === 10));
+  assert.ok(at(result, "deploy/security-policy.yaml").some((c) => c.pattern === "envoy-jwt" && c.line === 6));
+});
+
 test("marks a hybrid group as post-quantum and a test file as a test", () => {
   const result = scan(SAMPLE);
   assert.ok(at(result, "deploy/edge.yaml").some((c) => c.pq));

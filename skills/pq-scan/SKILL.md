@@ -25,7 +25,7 @@ Give each area to its own `pqc-reader` subagent, all at once, with: the checkout
 2. **Protocols and tokens.** Each sign-in method, token type, integration and feature that uses public keys, including legacy and compatibility paths, and which key types each accepts.
 3. **Transport.** Every listener and outbound connection: who sets the TLS or SSH version, key-exchange groups and trust store, and to what. Every option that skips certificate checks or removes a hybrid group.
 4. **Dependencies.** The libraries that connect, authenticate, sign or encrypt for the product, read at the version the lockfile pins: what they negotiate by default, and whether that version offers a hybrid or post-quantum option.
-5. **Build, release and deployment.** CI and release workflows, image definitions, infrastructure as code, Helm charts and proxy configuration (Envoy, nginx, ingress): package and artifact signing, deploy keys, certificate issuers, KMS key specs, and the TLS settings a deployment puts in front of the product.
+5. **Build, release and deployment.** CI and release workflows, image definitions, infrastructure as code, Helm charts and proxy configuration (Envoy, Envoy Gateway, nginx, ingress): package and artifact signing, deploy keys, cert-manager `Certificate` and `Issuer` key algorithms, `SecurityPolicy` `jwt` blocks and the issuers and key sets they trust, `ecdh_curves`, KMS key specs, and the TLS settings a deployment puts in front of the product.
 6. **Shipped extras.** Client libraries, command-line tools, browser code, maintenance commands (backup, export, key generation), and the example configuration in the docs compared with the code.
 
 A reader writes one block per observation, most important first: the place with its line, the algorithm and parameters as written, the role, on by default or what turns it on, the lifetime of the key or the data, who trusts the key, any hybrid or post-quantum option already there, and READ (it read the code) or INFERRED.
@@ -42,6 +42,7 @@ For each finding, from the readers' notes and your own reading:
 
 - **role** and **threat**: `harvest_now_decrypt_later` for key exchange and public-key encryption, `forgery` for signatures, `none` for a hybrid or post-quantum use.
 - **trusted_by**: what falls if this key is broken, and what stays isolated. A key several systems trust (a private CA, a single sign-on signing key, a release key, a shared token key) ranks above the same use in one system.
+- **reach**: `internal` when the organization runs every party to the connection or token, `partner` or `public` when an outside party is one of them, `unknown` otherwise. Decide it from who connects, not where the code lives.
 - **band**, by `pq-targets`. **verdict** `confirmed` when you or a reader read it at the pinned commit; `unverified` with a `check` that settles it otherwise.
 - **target**: the kind of change from `pq-targets`, in one sentence, naming its blocker if there is one.
 
@@ -62,6 +63,7 @@ Fix every error it reports. Then re-open the cited line of the top ten findings 
   "band": "high", "verdict": "confirmed", "on_by_default": true,
   "threat": "harvest_now_decrypt_later", "lifetime": "years",
   "trusted_by": "Every partner that receives exports; the key is published in the partner guide",
+  "reach": "partner",
   "places": [{ "path": "src/exports/envelope.ts", "line": 41 }],
   "evidence": "code",
   "target": { "kind": "wait", "summary": "JWE has no standard ML-KEM mode yet; make the algorithm configurable now", "blocker": "No ML-KEM JWE profile in the installed library" }

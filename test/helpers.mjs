@@ -13,6 +13,7 @@ export function finding(overrides = {}) {
     threat: "forgery",
     lifetime: "short",
     trusted_by: "The API's own verifier only",
+    reach: "internal",
     places: [{ path: "src/auth/tokens.ts", line: 4 }],
     evidence: "code",
     target: { kind: "add_pq_alongside", summary: "Verify ML-DSA-65 tokens beside RS256, then switch the issuer" },

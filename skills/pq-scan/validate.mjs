@@ -15,6 +15,7 @@ export const VERDICTS = ["confirmed", "unverified"];
 export const THREATS = ["harvest_now_decrypt_later", "forgery", "both", "none"];
 export const LIFETIMES = ["ephemeral", "short", "months", "years", "unknown"];
 export const EVIDENCE = ["code", "local_run", "live", "stated"];
+export const REACH = ["internal", "partner", "public", "unknown"];
 export const TARGETS = ["enable_hybrid", "add_pq_alongside", "switch_to_pq", "upgrade", "configure", "human_task", "wait"];
 
 const ID = /^F-\d{3}$/;
@@ -55,6 +56,7 @@ export function validateFindings(findings) {
     oneOf(errors, `${at}.threat`, f.threat, THREATS);
     oneOf(errors, `${at}.lifetime`, f.lifetime, LIFETIMES);
     text(errors, `${at}.trusted_by`, f.trusted_by);
+    oneOf(errors, `${at}.reach`, f.reach, REACH);
     oneOf(errors, `${at}.evidence`, f.evidence, EVIDENCE);
 
     if (!Array.isArray(f.places) || f.places.length === 0) {
@@ -87,6 +89,7 @@ export function validateFindings(findings) {
     if (f.role === "signature" && f.threat === "harvest_now_decrypt_later") errors.push(`${at}.threat: a signature's threat is forgery`);
     if (f.role !== "signature" && f.threat === "forgery") errors.push(`${at}.threat: forgery is a signature's threat`);
     if (f.evidence === "live" && f.verdict !== "confirmed") errors.push(`${at}.evidence: live evidence is confirmed`);
+    if (f.reach !== "internal" && f.target?.kind === "switch_to_pq") errors.push(`${at}.target.kind: switching an outside party is a human_task; propose add_pq_alongside or enable_hybrid`);
 
     if (SECRET_SHAPE.test(JSON.stringify(f))) errors.push(`${at}: holds a key block or a long encoded value; record where it is, not what it is`);
   });

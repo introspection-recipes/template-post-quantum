@@ -49,26 +49,64 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 
 | Use | Target | Check before proposing |
 | --- | --- | --- |
-| TLS key exchange | Hybrid group `X25519MLKEM768` offered first, classical groups kept | TLS 1.3 is on; the TLS library or proxy version offers the group (OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, recent Envoy and nginx builds against such a library); no pinned curve list removes it |
+| TLS key exchange | Hybrid group `X25519MLKEM768` offered first, classical groups kept | TLS 1.3 is on; the TLS library or proxy offers the group (OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, Envoy 1.33+ through `ecdh_curves`); no pinned curve list removes it |
 | Outbound TLS client | Same group, usually by upgrading the runtime and removing a pinned curve list | The runtime's default already offers it: then no change |
 | SSH key exchange | `mlkem768x25519-sha256` (OpenSSH 9.9+) or `sntrup761x25519-sha512` (8.5+) first in `KexAlgorithms` | The OpenSSH version; host and user keys stay classical for now |
-| Service-to-service or edge tokens (JWT RS256/ES256/EdDSA) verified at an Envoy proxy | ML-DSA-65 signatures verified by the [Envoy post-quantum external authorizer](https://github.com/introspection-org/envoy-post-quantum), alongside the existing JWT check | See below |
+| Tokens verified at an Envoy proxy or Envoy Gateway (JWT RS256) | ML-DSA-65 tokens through `envoy-jwt-authz`: [Internal tokens](#internal-tokens-at-an-envoy-proxy) | Every issuer and verifier is the organization's own |
+| Internal TLS certificates from cert-manager (ECDSA, RSA, Ed25519) | ML-DSA-65 certificates from a private CA: [Internal certificates](#internal-certificates-from-cert-manager) | Both ends of every connection authenticate ML-DSA in TLS |
 | Other signed tokens (JWT, SAML, OIDC) | Algorithm and key set configurable; verifiers accept the new algorithm first; then the issuer switches; the old key retires after the longest token lifetime | The token library supports ML-DSA; otherwise `wait`, and make the algorithm configurable now |
 | Data encrypted to a public key (envelopes, JWE, PGP, backups) | The format's own post-quantum or hybrid mode, with a version marker; readers before writers | The format defines one. If not, `wait`; never invent one. Re-encrypting old data is a person's decision |
 | Asymmetric KMS or HSM key | The provider's ML-DSA or ML-KEM key spec | Creating the key is a `human_task`; the code change makes the key id and algorithm configurable |
-| Certificates and private CAs | What the issuer offers; for a private CA, a new hierarchy | A `human_task`; the agent's part is the inventory and configuration |
+| Public certificates (ACME, public CAs) | What the issuer offers; today classical | `wait`: browsers and public CAs do not issue or accept ML-DSA certificates yet |
 | Release and artifact signing | A second signature with ML-DSA or SLH-DSA where the format allows it; verifiers first | The signing tool's version |
 | A library default | Often already hybrid after an upgrade: test first | The installed version |
 | Nothing available yet | `wait`: what is awaited and when to look again; meanwhile shorter key and token lifetimes | |
 
-### The Envoy post-quantum external authorizer
+## Internal systems first
 
-`introspection-org/envoy-post-quantum` is an Envoy `ext_authz` service that verifies ML-DSA-65 (FIPS 204) signed tokens, being open-sourced by Introspection. Propose it when a finding is a classical token signature (RS256, ES256, EdDSA) that an Envoy proxy, or an Envoy-based gateway, checks on requests: the token check moves out of the application into one authorizer the proxy calls.
+Post-quantum **authentication** (ML-DSA certificates and tokens) is ready where the organization runs both ends and can upgrade them together: service-to-service calls, internal gateways, database, cache and queue links, internal certificate authorities. Outside parties, such as browsers, customers' clients and partners, cannot follow yet. So:
 
-- Read the repository's README at the time of the task for its current status, configuration and supported Envoy versions. If it is not yet published or does not cover the case, say so and fall back to the token row above.
-- The transition is the usual one: Envoy accepts both the existing classical token and an ML-DSA-65 token (the authorizer alongside the current `jwt_authn` filter or check); issuers switch to ML-DSA-65; the classical path is removed once the longest-lived classical token has expired.
-- ML-DSA-65 signatures are about 3.3 KB and public keys about 1.9 KB. Check header size limits on every hop (Envoy's own, load balancers, the application server) and say what was checked.
-- Generating the ML-DSA-65 signing key, and where it is kept, are a person's task.
+- **Internal** (`reach: internal`): propose the configurations below as pull requests. These are the areas a person can approve and ship now.
+- **Partner or public** (`reach: partner` or `public`): propose hybrid key exchange, and for authentication only changes that **accept** ML-DSA beside what is there. Switching an outside party is a `human_task` agreed with them.
+
+Decide `reach` from who connects, not from where the code lives: a gateway inside the cluster that serves the public internet is `public`.
+
+### Internal tokens at an Envoy proxy
+
+[`introspection-org/envoy-post-quantum`](https://github.com/introspection-org/envoy-post-quantum) ships `envoy-jwt-authz`, an Envoy `ext_authz` gRPC service that verifies compact JWS with `"alg": "ML-DSA-65"` (draft-ietf-cose-dilithium) and RS256 in the same key set. Envoy's own `jwt_authn` verifies neither ML-DSA nor any post-quantum scheme, so this is the path until Envoy does. Read its README at task time: what follows is how it worked when this skill was written.
+
+- **Shape.** A `SecurityPolicy`'s `jwt` and `authorization` blocks become `extAuth` pointing at the service, with `failOpen: false`; the service's policy file carries the same providers (`issuer`, `audiences`, `jwks`, `token_sources`, `claim_to_headers`) and rules (claims, `scopes`). `deploy/envoy-gateway/security-policy.yaml` in that repository is the template.
+- **Keys.** ML-DSA-65 public keys are published as `AKP` JWKs (`{"kty": "AKP", "alg": "ML-DSA-65", "kid": ..., "pub": ...}`) beside the existing `RSA` JWKs. A key verifies only the algorithm it is published for.
+- **Transition, one pull request each:**
+  1. Move the check to `extAuth` with the **same RS256 keys**: nothing changes for issuers or clients, and the tests prove the same tokens pass and fail as before, including a missing token (401), a wrong issuer, and a claim rule (403).
+  2. Publish an ML-DSA-65 key beside the RSA key in the key set.
+  3. Switch each issuer to sign ML-DSA-65, when its library can (for example a pyca/cryptography or BoringSSL release with ML-DSA keys; the repository's `examples/sign.rs` shows the token shape). An issuer whose library cannot stays on RS256 and is recorded as waiting.
+  4. Remove the RSA key once the longest-lived RS256 token has expired.
+- **Sizes.** A token grows by about 4 KB (the signature is 3,309 bytes), inside Envoy's default 60 KiB header limit; check every other hop (load balancers, the upstream server, any header copied into logs). A Kubernetes ConfigMap holds about 370 ML-DSA-65 public keys.
+- **A person** generates the ML-DSA-65 signing key and decides where it is kept.
+
+### Internal certificates from cert-manager
+
+cert-manager accepts ML-DSA private keys (cert-manager/cert-manager#9469, merged October 2026) as an **alpha** feature:
+
+```yaml
+spec:
+  privateKey:
+    algorithm: MLDSA
+    size: 65        # 44, 65 or 87; 44 when omitted
+```
+
+- The feature gate `MLDSAPrivateKeys` must be on in **both** the controller and the webhook; with it off the webhook refuses `algorithm: MLDSA`. Turning a feature gate on is a change to the cluster's cert-manager installation: a pull request when the repository holds that installation's values, otherwise a `human_task`.
+- Only the **SelfSigned** and **CA** issuers sign ML-DSA, so this is for private CAs. ACME and other issuers cannot.
+- The CA itself needs an ML-DSA key: a new `Certificate` with `isCA: true` and `algorithm: MLDSA`, and a new CA `Issuer` from it, beside the current one. Never re-key the current CA in place.
+- Kubernetes CertificateSigningRequests for ML-DSA need a kube-apiserver built with Go 1.27 or later; `Certificate` and `CertificateRequest` resources do not. The API server logs `tls: failed to parse private key` for an ML-DSA key in a `kubernetes.io/tls` Secret; it is a warning only.
+- **Both ends must speak it.** A TLS 1.3 handshake authenticated with ML-DSA needs the server and every client to support the ML-DSA signature scheme: BoringSSL does (`SSL_SIGN_ML_DSA_65`; see Cloudflare's [post-quantum authentication to origins](https://blog.cloudflare.com/post-quantum-authentication-to-origins)); Envoy only when its BoringSSL revision carries it; OpenSSL 3.5 has ML-DSA keys. Check each client's library version and run one handshake per client kind; a client without it fails the handshake outright, with no fallback.
+- **Transition.** Issue the ML-DSA certificate beside the classical one, served on a second listener or port (or both from one listener, where the server picks the certificate by the client's signature algorithms and you have checked it does), move clients one at a time, and retire the classical certificate last. Trust the new CA in every client before any server presents an ML-DSA certificate.
+- **A person** turns on the gate in each cluster, deploys, and decides when each client moves.
+
+### Internal key exchange at Envoy
+
+Add `X25519MLKEM768` first to `ecdh_curves` (an Envoy Gateway `EnvoyProxy` or `ClientTrafficPolicy` sets the same list), keeping the classical curves after it, on Envoy 1.33 or later. Some lists are pinned on purpose: a list kept short for a peer serving TLS 1.2 with ECDSA keeps those entries and gains the hybrid in front. Check with one handshake against a local Envoy, with a client offering the hybrid and one not.
 
 ## Never
 

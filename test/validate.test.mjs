@@ -31,6 +31,13 @@ test("refuses paths outside the repository and anything shaped like key material
   assert.ok(validateFindings([leaked]).some((e) => e.includes("long encoded value")));
 });
 
+test("requires reach, and leaves switching an outside party to a person", () => {
+  assert.ok(validateFindings([finding({ reach: undefined })]).some((e) => e.includes(".reach")));
+  const outside = finding({ reach: "public", target: { kind: "switch_to_pq", summary: "Sign with ML-DSA-65" } });
+  assert.ok(validateFindings([outside]).some((e) => e.includes("switching an outside party")));
+  assert.deepEqual(validateFindings([finding({ target: { kind: "switch_to_pq", summary: "Sign with ML-DSA-65" } })]), []);
+});
+
 test("refuses duplicate ids", () => {
   assert.ok(validateFindings([finding(), finding()]).some((e) => e.includes("duplicate")));
 });
