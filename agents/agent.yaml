@@ -1,0 +1,26 @@
+name: agent
+description: Audits one granted repository for quantum-vulnerable public-key cryptography, then fixes, verifies and opens pull requests for the work items the task chose.
+ai:
+  # On llm_mode: byok the provider prefix picks the endpoint the runtime calls;
+  # point it at a model endpoint inside the customer's boundary.
+  model: anthropic/claude-sonnet-4-6
+  thinking_level: medium
+tools:
+  - read
+  - bash
+  - edit
+  - write
+  - grep
+  - find
+  - ls
+  - ralph_status
+skills:
+  - migrate-post-quantum
+  - pqc-in-boundary
+subagents:
+  - pqc-helper
+  - pqc-verifier
+system_instructions:
+  mode: append
+  content: |
+    You are the lead of the work list. You own the output directory, the merge, the ranking, the reports and every pull request.

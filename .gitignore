@@ -1,0 +1,16 @@
+# Generated Pi runtime state
+.pi/bin/
+.pi/mcp-session.json
+.pi/mcporter.json
+
+# Dependencies
+node_modules/
+
+# Audit output is confidential: it maps where the cryptography is weakest.
+pqc-output/
+outputs/
+
+# Secrets and local state. `introspection dev` stages with `git add -A`.
+.env
+.env.*
+.introspection/local.json

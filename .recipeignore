@@ -1,0 +1,6 @@
+.git/
+.github/
+.githooks/
+docs/
+skills/migrate-post-quantum/*.test.cjs
+skills/migrate-post-quantum/test-fixtures.cjs
