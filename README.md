@@ -125,8 +125,7 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
 ### With the CLI
 
-1. Register each repository to check: `introspection repositories add your-org/your-repo`.
-2. Create your own copy of this template, a local git repository:
+1. Create your own copy of this template, a local git repository:
 
    ```bash
    introspection init post-quantum --template template-post-quantum
@@ -135,7 +134,7 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
    Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
 
-   In `.introspection/post-quantum.yaml`, grant the repositories to check:
+   Register each repository to check with `introspection repositories add your-org/your-repo`, and grant it in `.introspection/post-quantum.yaml`:
 
    ```yaml
    runtime:
@@ -160,10 +159,10 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
    The GitHub App must reach your new repository too: with access to selected repositories only, add it there.
 
-3. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
+2. Models: nothing to do. `llm_mode: managed` runs the agents on Introspection's managed models, so no credential or endpoint is bound. The models in `agents/*.yaml` must be ones the managed gateway serves. To use your own key or keep model calls inside your boundary, see [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok).
 
-4. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
-5. `introspection check`, then `introspection runtimes create` from your copy to create the runtime and its first version. Later versions build from each push to your default branch. Start a chat on the runtime: "Check my code for post-quantum risks".
+3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
+4. `introspection check`, then `introspection runtimes create` from your copy to create the runtime and its first version. Later versions build from each push to your default branch. Start a chat on the runtime: "Check my code for post-quantum risks".
 
 ## Use your own model endpoint (`llm_mode: byok`)
 
