@@ -34,6 +34,7 @@ test("a subagent cannot commit, push, change a branch or use gh", () => {
   assert.equal(bash(gate, "git branch --list 'pq/*' && git branch -a --contains abc123 && git branch --show-current"), null);
   assert.match(bash(gate, "gh pr create --head pq/a1 --title x"), /Only the lead uses gh/);
   assert.match(bash(gate, "gh pr list"), /Only the lead uses gh/);
+  assert.match(bash(gate, "gh pr ready pq/a1"), /Only the lead uses gh/);
 });
 
 test("a subagent's write and edit tools reach only the output folder's verification/ and worktrees/", () => {
@@ -113,6 +114,34 @@ test("a pull request is opened only with --head naming an approved pq branch", (
   assert.equal(bash(gate, "gh pr create --head owner:pq/a1 --title x"), null);
 });
 
+test("a pull request opens as a draft or ready, with the same rules", () => {
+  const gate = lead([card("a1")]);
+  assert.equal(bash(gate, "gh pr create --draft --head pq/a1 --title x --body-file b.md"), null);
+  assert.equal(bash(gate, "gh pr create -d -H pq/a1 --title x"), null);
+  assert.equal(bash(gate, "gh pr create --head pq/a1 --title x"), null);
+  assert.match(bash(gate, "gh pr create --draft --title x"), /Name the branch with --head/);
+  assert.match(bash(gate, "gh pr create -d --head pq/a2 --title x"), /Area A2 has no recorded approval/);
+});
+
+test("a draft is marked ready only by its approved pq branch", () => {
+  const gate = lead([card("a1")]);
+  assert.equal(bash(gate, "gh pr ready pq/a1"), null);
+  assert.equal(bash(gate, "gh pr ready pq/a1-edge 2>&1"), null);
+  assert.match(bash(gate, "gh pr ready pq/a2"), /Area A2 has no recorded approval/);
+  for (const command of [
+    "gh pr ready",
+    "gh pr ready 12",
+    "gh pr ready https://github.com/acme/api/pull/12",
+    "gh pr ready main",
+    "gh pr ready --undo pq/a1",
+    "gh pr ready pq/a1 --undo",
+    "gh pr ready pq/a1 pq/a1",
+  ]) {
+    assert.match(bash(gate, command), /Name the branch: gh pr ready pq\/<area id>/, command);
+  }
+  assert.match(bash(lead(), "gh pr ready pq/a1"), /Area A1 has no recorded approval/);
+});
+
 test("gh reads, and writes nothing but an approved pull request", () => {
   const gate = lead([card("a1")]);
   assert.match(bash(gate, "gh pr merge 12 --squash"), /Nothing is merged/);
@@ -121,7 +150,6 @@ test("gh reads, and writes nothing but an approved pull request", () => {
     "gh pr edit 12 --title x",
     "gh pr comment 12 --body x",
     "gh pr review 12 --approve",
-    "gh pr ready 12",
     "gh pr -R o/r close 12",
     "gh issue create --title x",
     "gh issue comment 3 --body x",
