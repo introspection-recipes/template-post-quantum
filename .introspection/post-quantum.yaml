@@ -5,5 +5,10 @@ runtime:
   # TEST ONLY, never merge: the shipped Recipe is byok. This branch runs on
   # Introspection's model gateway so a staging test needs no bound key.
   llm_mode: managed
-  # No repository is granted here. A deployment adds its own under
-  # runtime.github (see README, "Deploy on the platform"); a local run needs none.
+  # TEST ONLY: the throwaway target for a full run in staging.
+  github:
+    repositories:
+      - introspection-org/pq-sample-service
+    permissions:
+      contents: write
+      pull-requests: write
