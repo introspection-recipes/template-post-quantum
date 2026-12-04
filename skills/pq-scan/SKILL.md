@@ -19,7 +19,15 @@ From `counts.by_top_directory` and the repository's layout, list the product's o
 
 ## 2. Read the six areas
 
-Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the modules it owns (split modules among areas 1 to 3 by topic so each is read once), and the paths it must not open (the scanner's `skipped` list and `run.json`'s `exclude`). Each reader can only read, and replies with its notes: write each reply to `$OUT/notes/<area>.md` yourself. Without the subagent tool, read the areas yourself, in order, and say so in the report.
+**First give every path one owner.** Split the repository into path prefixes, one reader each, so no file is read by two readers: lockfiles and manifests to area 4; CI, image definitions, infrastructure and deployment configuration to area 5; client libraries, command-line tools and docs to area 6; and the product's own modules divided among areas 1 to 3 by topic, a whole module to one reader. A module that holds keys, tokens and connections goes to one reader, who reads it for all three. Write `$OUT/owners.json` (`{"1-keys": ["apps/auth", ...], ...}`) and check it:
+
+```sh
+node "<this skill's directory>/owners.mjs" "$OUT"
+```
+
+It refuses a path two readers own and names every file with candidates outside tests that no reader owns. Fix `owners.json` until it prints `ok`.
+
+Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the path prefixes it owns from `owners.json`, and the paths it must not open (the scanner's `skipped` list and `run.json`'s `exclude`). Each reader can only read, and replies with its notes: write each reply to `$OUT/notes/<area>.md` yourself. Without the subagent tool, read the areas yourself, in order, and say so in the report.
 
 1. **Keys and signing.** Every key pair the code generates, loads or publishes, and everything it signs or encrypts to a public key: algorithm and size, where the private key lives, how a verifier selects and trusts the key, whether two keys can be valid at once.
 2. **Protocols and tokens.** Each sign-in method, token type, integration and feature that uses public keys, including legacy and compatibility paths, and which key types each accepts.

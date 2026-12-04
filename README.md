@@ -36,7 +36,7 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 | `agents/pqc-reader.yaml` | Reads one area and writes notes; never edits |
 | `agents/pqc-verifier.yaml` | Checks a change it did not write, in its own worktree, and tries to show it fails |
 | `skills/pq-connect` | Find or connect the code; set up the output outside the checkout |
-| `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text) and `validate.mjs` (the findings contract) |
+| `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
 | `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, verify, pull request, and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
