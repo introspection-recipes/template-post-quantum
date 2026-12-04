@@ -115,7 +115,7 @@ introspection open --integrations github --wait
 
 The GitHub App must reach every repository you want checked.
 
-### With the Operator
+### Start the Operator
 
 Ask the Operator, in the dashboard chat or with `introspection operator`:
 
