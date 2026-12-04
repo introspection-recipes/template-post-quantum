@@ -19,7 +19,7 @@ From `counts.by_top_directory` and the repository's layout, list the product's o
 
 ## 2. Read the six areas
 
-Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the modules it owns (split modules among areas 1 to 3 by topic so each is read once), `$OUT/notes/<area>.md` as its notes file, and the paths it must not open (the scanner's `skipped` list and `run.json`'s `exclude`). Without the subagent tool, read the areas yourself, in order, and say so in the report.
+Give each area to its own `pqc-reader` subagent, all at once, with: the checkout path and commit, the area, the modules it owns (split modules among areas 1 to 3 by topic so each is read once), and the paths it must not open (the scanner's `skipped` list and `run.json`'s `exclude`). Each reader can only read, and replies with its notes: write each reply to `$OUT/notes/<area>.md` yourself. Without the subagent tool, read the areas yourself, in order, and say so in the report.
 
 1. **Keys and signing.** Every key pair the code generates, loads or publishes, and everything it signs or encrypts to a public key: algorithm and size, where the private key lives, how a verifier selects and trusts the key, whether two keys can be valid at once.
 2. **Protocols and tokens.** Each sign-in method, token type, integration and feature that uses public keys, including legacy and compatibility paths, and which key types each accepts.
