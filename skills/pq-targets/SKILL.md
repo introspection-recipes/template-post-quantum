@@ -49,13 +49,13 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 
 | Use | Target | Check before proposing |
 | --- | --- | --- |
-| TLS key exchange | Hybrid group `X25519MLKEM768` offered first, classical groups kept | TLS 1.3 is on; the TLS library or proxy offers the group (OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, Envoy 1.33+ through `ecdh_curves`); no pinned curve list removes it. Per server and runtime: [Common servers and runtimes](#common-servers-and-runtimes) |
+| TLS key exchange | Hybrid group `X25519MLKEM768` offered first, classical groups kept | TLS 1.3 is on; the TLS library or proxy offers the group (OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, Envoy through `ecdh_curves`, by default from 1.40); no pinned curve list removes it. Per server and runtime: [Common servers and runtimes](#common-servers-and-runtimes) |
 | Outbound TLS client | Same group, usually by upgrading the runtime and removing a pinned curve list | The runtime's default already offers it: then no change |
 | SSH key exchange | `mlkem768x25519-sha256` (OpenSSH 9.9+) or `sntrup761x25519-sha512` (8.5+) first in `KexAlgorithms` | The OpenSSH version; host and user keys stay classical for now |
 | WireGuard tunnels (wg-quick, Kubernetes CNI encryption, mesh VPNs) | A per-peer `PresharedKey` that a post-quantum key exchange rotates: [WireGuard](#wireguard-tunnels) | Who runs each peer; whether a `PresharedKey` is set and how it is distributed |
 | Tokens verified at an Envoy proxy or Envoy Gateway (JWT RS256) | ML-DSA-65 tokens through `envoy-jwt-authz`: [Internal tokens](#internal-tokens-at-an-envoy-proxy) | Every issuer and verifier is the organization's own |
 | Internal TLS certificates from cert-manager (ECDSA, RSA, Ed25519) | ML-DSA-65 certificates from a private CA: [Internal certificates](#internal-certificates-from-cert-manager) | Both ends of every connection authenticate ML-DSA in TLS |
-| Other signed tokens (JWT, SAML, OIDC) | Algorithm and key set configurable; verifiers accept the new algorithm first; then the issuer switches; the old key retires after the longest token lifetime | The token library supports ML-DSA; otherwise `wait`, and make the algorithm configurable now |
+| Other signed tokens (JWT, SAML, OIDC) | ML-DSA under RFC 9964 (`kty: AKP`, `alg: ML-DSA-65`); algorithm and key set configurable; verifiers accept the new algorithm first; then the issuer switches; the old key retires after the longest token lifetime | The token library supports ML-DSA ([Upstream support and open work](#upstream-support-and-open-work)); otherwise `wait`, and make the algorithm configurable now |
 | Data encrypted to a public key (envelopes, JWE, PGP, backups) | The format's own post-quantum or hybrid mode, with a version marker; readers before writers | The format defines one. If not, `wait`; never invent one. Re-encrypting old data is a person's decision |
 | Asymmetric KMS or HSM key | The provider's ML-DSA or ML-KEM key spec | Creating the key is a `human_task`; the code change makes the key id and algorithm configurable |
 | Public certificates (ACME, public CAs) | What the issuer offers; today classical | `wait`: browsers and public CAs do not issue or accept ML-DSA certificates yet |
@@ -88,7 +88,7 @@ Decide `reach` from who connects, not from where the code lives: a gateway insid
 
 ### Internal certificates from cert-manager
 
-cert-manager accepts ML-DSA private keys (cert-manager/cert-manager#9469, merged October 2026) as an **alpha** feature:
+cert-manager accepts ML-DSA private keys (cert-manager/cert-manager#9469, merged October 2026) as an **alpha** feature. It is not in a stable release yet (v1.22.0 is tracked in cert-manager/cert-manager#9553): until it is, this is `wait` on that release, and the pull request may only prepare the second CA beside the first. Once released:
 
 ```yaml
 spec:
@@ -107,7 +107,7 @@ spec:
 
 ### Internal key exchange at Envoy
 
-Add `X25519MLKEM768` first to `ecdh_curves` (an Envoy Gateway `EnvoyProxy` or `ClientTrafficPolicy` sets the same list), keeping the classical curves after it, on Envoy 1.33 or later. Some lists are pinned on purpose: a list kept short for a peer serving TLS 1.2 with ECDSA keeps those entries and gains the hybrid in front. Check with one handshake against a local Envoy, with a client offering the hybrid and one not.
+Envoy 1.40 and later offer `X25519MLKEM768` by default, upstream and downstream (`envoy.reloadable_features.pqc_default_ecdh_curves=false` turns it off); on those, check nothing pins `ecdh_curves` without it. On older Envoy, add `X25519MLKEM768` first to `ecdh_curves` (Envoy Gateway sets the same list through `ecdhCurves`), keeping the classical curves after it; Envoy links BoringSSL, which has had the group since 2024, but confirm the installed version accepts it with one handshake. Some lists are pinned on purpose: a list kept short for a peer serving TLS 1.2 with ECDSA keeps those entries and gains the hybrid in front. Check with one handshake against a local Envoy, with a client offering the hybrid and one not.
 
 ### Common servers and runtimes
 
@@ -115,23 +115,48 @@ Most open-source servers do not choose TLS key-exchange groups themselves: the T
 
 | Server or runtime | Where the groups are set | Notes |
 | --- | --- | --- |
-| Anything linked to OpenSSL 3.5+ | Library default offers `X25519MLKEM768` first; a system-wide `Groups` line in `openssl.cnf` (`[system_default_sect]`) overrides it | The usual answer for a server with no groups setting of its own: upgrade the base image's OpenSSL, and check no `openssl.cnf` pins a list |
-| PostgreSQL | Server: `ssl_groups` (PostgreSQL 18+, a colon-separated list), `ssl_ecdh_curve` before that (one curve only, so it cannot keep a classical fallback beside the hybrid) | Clients (libpq and drivers built on it) take the library default; check `sslmode` in connection strings is `verify-full` or `verify-ca`, since a weaker mode accepts any certificate |
-| PgBouncer | Two hops, each with its own settings: `client_tls_*` for applications connecting to it (`client_tls_ecdhcurve` for the curve), `server_tls_*` for its connections to PostgreSQL | Groups otherwise come from the linked OpenSSL. Check both hops: a hybrid on the application side does not cover the hop to PostgreSQL, and `server_tls_sslmode` must verify the certificate |
-| MySQL, MariaDB | `tls_version`, `ssl_cipher`, `tls_ciphersuites`; groups come from the linked library | Upgrade the server image's TLS library; check what each client driver links |
-| Redis, Valkey | `tls-port`, `tls-protocols`, `tls-ciphers`, `tls-ciphersuites`; groups come from the linked OpenSSL | Clients connect with `rediss://` or a TLS flag; a plain `redis://` to a remote host is unencrypted, a finding of its own beyond this check |
-| MongoDB | `net.tls.*` in `mongod.conf` | Uses OpenSSL on Linux and the operating system's TLS stack elsewhere; only OpenSSL 3.5+ builds offer the hybrid |
-| nginx | `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` | Needs nginx linked to OpenSSL 3.5+ or BoringSSL; the default `auto` takes the library's list |
+| Anything linked to OpenSSL 3.5+ | Library default offers `X25519MLKEM768` first, with `X25519MLKEM768` and `X25519` key shares; a `Groups` line in `openssl.cnf` (`[system_default_sect]`) overrides it | The usual answer for a server with no groups setting of its own: upgrade the base image's OpenSSL, and check no `openssl.cnf` pins a list. GnuTLS (3.8.8+, priority strings, not default), wolfSSL (5.8.0+), LibreSSL (4.3+) and AWS-LC also offer the hybrid |
+| PostgreSQL | `ssl_groups` (PostgreSQL 18+, a colon-separated list; `ssl_ecdh_curve` remains an alias). Its default `X25519:prime256v1` leaves the hybrid **out**, so a PostgreSQL 18 server needs `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'`. Before 18, `ssl_ecdh_curve` takes one curve and cannot offer the hybrid beside a classical fallback: upgrade first | libpq has no groups parameter and takes the linked OpenSSL's defaults. Check `sslmode` in connection strings is `verify-full` or `verify-ca`; a weaker mode accepts any certificate |
+| PgBouncer | Two hops. Applications to PgBouncer: `client_tls_*`; `client_tls_ecdhcurve` takes `auto` (the default), `none` or **one** classical curve, so it cannot name the hybrid. PgBouncer to PostgreSQL: `server_tls_*`, with **no** curve or groups setting | Leave `client_tls_ecdhcurve` at `auto` (a single named curve removes the hybrid) and link OpenSSL 3.5+: both hops then take OpenSSL's defaults. Check both hops; `server_tls_sslmode` must verify the certificate |
+| MySQL | `tls_kex` (and `admin_tls_kex`, `replication_tls_kex`, `group_replication_tls_kex`, `mysqlx_tls_kex`), a colon list; empty takes the server default, which puts post-quantum groups first. Clients: `--tls-kex` | Needs OpenSSL 3.5+ and a release that has `tls_kex`; `*_force_pqc` refuses classical-only clients, so it is never part of the first step |
+| MariaDB | No groups setting; with OpenSSL 3.5+ it negotiates `X25519MLKEM768` on its own | Upgrade the server image's TLS library |
+| Redis | `tls-groups` (Redis 8.12+); groups otherwise come from the linked OpenSSL | Clients connect with `rediss://` or a TLS flag; a plain `redis://` to a remote host is unencrypted, a finding of its own beyond this check |
+| Valkey | No groups setting in released versions; groups come from the linked OpenSSL | Leave any pinned OpenSSL configuration out and link OpenSSL 3.5+ |
+| MongoDB | No groups setting (`net.tls.*`, `opensslCipherConfig` only) | OpenSSL on Linux, so OpenSSL 3.5+ builds offer the hybrid; the native TLS stacks on Windows and macOS do not. Otherwise `wait` |
+| nginx | `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` | Needs OpenSSL 3.5+ or BoringSSL; the default `auto` takes the library's list |
 | Apache httpd | `SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1` | Same library requirement |
-| HAProxy | `curves` on a `bind` line, `ssl-default-bind-curves` in `global` | Same library requirement |
-| Go services (Caddy, Traefik, etcd, Kubernetes, Vault, Consul, CockroachDB, most cloud-native tools) | Go 1.24+ offers `X25519MLKEM768` by default; `CurvePreferences` (Traefik `curvePreferences`) or `GODEBUG=tlsmlkem=0` removes it | Often no change beyond the Go version: check the binary's build version and that nothing pins the list |
-| Rust services | rustls with the `aws-lc-rs` provider offers `X25519MLKEM768` by default in recent releases | Check the rustls version and provider in the lockfile |
-| Java services (Kafka, Elasticsearch, Cassandra, Keycloak, Tomcat, Spring) | The `jdk.tls.namedGroups` system property | Needs a JDK whose release notes list `X25519MLKEM768`; otherwise `wait` on the JDK |
-| Node.js | `ecdhCurve` on a TLS context, `tls.DEFAULT_ECDH_CURVE` | Depends on the OpenSSL Node bundles (`process.versions.openssl`) |
-| Python | The `ssl` module uses the system OpenSSL; `SSLContext.set_ecdh_curve` pins one curve and so removes the hybrid | Check `ssl.OPENSSL_VERSION` in the image |
-| Erlang and Elixir (RabbitMQ, EMQX) | The `ssl` application's `supported_groups` option | Check the OTP version's `ssl` documentation for the hybrid group |
+| HAProxy | `curves` on a `bind` line; `ssl-default-bind-curves` and `ssl-default-server-curves` in `global` | HAProxy documents the hybrid on its AWS-LC builds; with OpenSSL 3.5 check with one handshake |
+| Envoy | `ecdh_curves` on a TLS context: [Internal key exchange at Envoy](#internal-key-exchange-at-envoy) | Envoy 1.40+ offers the hybrid by default |
+| Go services (Caddy, Traefik, etcd, Kubernetes 1.33+, Vault, Consul, CockroachDB, most cloud-native tools) | Go 1.24+ offers `X25519MLKEM768` by default (1.26+ also `SecP256r1MLKEM768`); `CurvePreferences` (Traefik `curvePreferences`, Caddy `curves`) or `GODEBUG=tlsmlkem=0` removes it | Often no change beyond the Go version: check the binary's build version and that nothing pins the list. Go 1.27+ has ML-DSA in `crypto/x509` and TLS |
+| Rust services | rustls 0.23.27+ with the `aws-lc-rs` provider prefers `X25519MLKEM768` by default | Check the rustls version and provider in the lockfile; the `ring` provider does not offer it |
+| Java services (Kafka, Elasticsearch, Cassandra, Keycloak, Tomcat, Spring) | JDK 27+ offers `X25519MLKEM768` first by default; `jdk.tls.namedGroups` or `SSLParameters.setNamedGroups` sets the list | On an older JDK, upgrade the JDK or `wait`; a pinned `jdk.tls.namedGroups` removes the hybrid |
+| Node.js | `ecdhCurve` on a TLS context, `tls.DEFAULT_ECDH_CURVE`; the default `auto` keeps OpenSSL's list | Node 22.20+ and 24.5+ bundle OpenSSL 3.5; check `process.versions.openssl` |
+| Python | The `ssl` module uses the linked OpenSSL; `SSLContext.set_groups` (3.15+) sets a list, `set_ecdh_curve` pins one curve and so removes the hybrid | Check `ssl.OPENSSL_VERSION` in the image |
+| Erlang and Elixir (RabbitMQ, EMQX) | The `ssl` application's `supported_groups`: `x25519mlkem768` from OTP 28.3 (`ssl` 11.5) | RabbitMQ follows the OTP version it runs on |
+| OpenSSH | `mlkem768x25519-sha256` is the default from OpenSSH 10.0 (9.9 has it) | See the SSH row above |
 
 The same holds for each connection a service makes to these servers: the client's library decides what it offers, so a server that offers the hybrid still negotiates a classical group with an older client, which is expected during the transition and named on the card.
+
+### Upstream support and open work
+
+Where a project the repository uses has no post-quantum option yet, a `wait` names what it waits for. These were open, or merged and not yet released, when this skill was written (December 2026); check each one's state at task time and cite it in the `wait`:
+
+| Project | Work | State |
+| --- | --- | --- |
+| PgBouncer | [pgbouncer#1608](https://github.com/pgbouncer/pgbouncer/pull/1608): a groups list for client connections | Open, unreviewed |
+| Valkey | [valkey#4502](https://github.com/valkey-io/valkey/pull/4502): a TLS groups setting | Open, approved by the TSC |
+| cert-manager | [cert-manager#9469](https://github.com/cert-manager/cert-manager/pull/9469): ML-DSA private keys; release in [#9553](https://github.com/cert-manager/cert-manager/issues/9553) | Merged, unreleased |
+| Envoy | `jwt_authn` verifies no ML-DSA token, with no upstream proposal; `envoy-jwt-authz` above is the path | None upstream |
+| Envoy Gateway | [envoyproxy/gateway#10773](https://github.com/envoyproxy/gateway/issues/10773): the new default curves | Open |
+| Traefik | [traefik#14102](https://github.com/traefik/traefik/issues/14102): ML-DSA certificates | Open |
+| Keycloak | ML-DSA realm keys merged (#55099, #55395); `AKP` keys in the JWKS ([keycloak#52815](https://github.com/keycloak/keycloak/issues/52815)) and post-quantum TLS ([keycloak#54160](https://github.com/keycloak/keycloak/issues/54160)) | Partly merged, unreleased |
+| MongoDB | No groups setting and no public ticket | None |
+| golang-jwt | [golang-jwt/jwt#561](https://github.com/golang-jwt/jwt/pull/561): ML-DSA | Open |
+| PyJWT | [jpadilla/pyjwt#1256](https://github.com/jpadilla/pyjwt/pull/1256): ML-DSA | Open |
+| jsonwebtoken (Rust) | [Keats/jsonwebtoken#535](https://github.com/Keats/jsonwebtoken/pull/535): ML-DSA | Open |
+| nimbus-jose-jwt | Roadmap only | None |
+
+Token libraries that already sign and verify ML-DSA JWS: `jose` (panva) 6.1.0+, `go-jose` 4.1.8+, `jwcrypto` 1.5.9+, `lestrrat-go/jwx` through its `mldsa` module. HashiCorp Vault Enterprise's Transit engine has `ml-dsa`, `slh-dsa` and `hybrid` key types, and Vault 2.2 issues ML-DSA certificates from PKI.
 
 ### WireGuard tunnels
 

@@ -52,7 +52,7 @@ export const PATTERNS = [
   // Servers' own TLS settings: PostgreSQL, PgBouncer, Redis and Valkey, MySQL
   // and MariaDB, MongoDB, Apache httpd, HAProxy, openssl.cnf, the JDK, Go, Erlang.
   { id: "server-tls", family: "TLS", role: "key_exchange",
-    re: /\bssl_groups\b|\b(client|server)_tls_(sslmode|ecdhcurve|protocols|ciphers)\b|^\s*tls-(port|protocols|ciphers|ciphersuites|auth-clients)\b|\btls_version\b|\btls_ciphersuites\b|\bssl_cipher\b|\bnet\.tls\b|\b(require|prefer|allow)TLS\b|SSLOpenSSLConfCmd|\bSSLCipherSuite\b|ssl-default-(bind|server)-(curves|ciphers|ciphersuites)|^\s*bind\b.*\bcurves\b|^\s*Groups\s*=|jdk\.tls\.namedGroups|tlsmlkem|supported_groups/ },
+    re: /\bssl_groups\b|\btls_kex\b|^\s*tls-groups\b|\b(client|server)_tls_(sslmode|ecdhcurve|protocols|ciphers)\b|^\s*tls-(port|protocols|ciphers|ciphersuites|auth-clients)\b|\btls_version\b|\btls_ciphersuites\b|\bssl_cipher\b|\bnet\.tls\b|\b(require|prefer|allow)TLS\b|SSLOpenSSLConfCmd|\bSSLCipherSuite\b|ssl-default-(bind|server)-(curves|ciphers|ciphersuites)|^\s*bind\b.*\bcurves\b|^\s*Groups\s*=|jdk\.tls\.namedGroups|tlsmlkem|supported_groups/ },
   // Connections to databases, caches and brokers, and options that skip
   // certificate checks.
   { id: "tls-client", family: "TLS", role: "key_exchange",
