@@ -1,7 +1,7 @@
 name: pqc-verifier
 description: Independently checks one post-quantum change it did not write and tries to show the requirement is not met.
 ai:
-  model: anthropic/claude-opus-5-5
+  model: anthropic/claude-sonnet-5-5
   thinking_level: high
 tools:
   - read

@@ -1,7 +1,7 @@
 name: pqc-reader
 description: Reads one area of the checked repository for public-key cryptography and reports its notes to the lead; it cannot change anything.
 ai:
-  model: anthropic/claude-opus-5-5
+  model: anthropic/claude-sonnet-5-5
   thinking_level: medium
 tools:
   - read
