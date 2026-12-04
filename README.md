@@ -66,7 +66,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 | --- | --- |
 | On their own machine | `introspection local --work-dir <this Recipe>`, run from a folder beside their checkout, checks the checkout the prompt names. Nothing is cloned, and the results go to `outputs/pq/` in that folder. |
 | The data plane: sandbox, task files, conversations, telemetry | A BYOC or on-prem data plane in the customer's account ([Choose where your data runs](https://docs.introspection.dev/security)). |
-| Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. |
+| Model calls | `llm_mode: byok`: bind an `llm` endpoint inside the boundary and set `ai.model` in `agents/*.yaml` to match its provider. Locally, the model the person's Pi uses. `llm_mode: managed` sends them through Introspection's model gateway, outside the boundary. |
 | Observation extraction | Goes through Introspection's model gateway by default. **Ask Introspection to turn it off for the project.** |
 | GitHub | The code already lives there (or on GitHub Enterprise Server inside the firewall). The agent reads it and writes only `pq/*` branches and pull requests, which describe their change and never the findings. |
 | The results | Only in the output directory, outside the checkout: the task's output files on the platform, or the local folder above. Never in a commit, pull request, comment or memory. Cards and reports name places by path and line and never quote code. |
@@ -108,6 +108,8 @@ The terminal shows only files under the folder it was started in, so this is wha
      --endpoint-url https://<model endpoint inside your boundary> \
      --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
    ```
+
+   **To use Introspection's managed models instead of your own key,** change that one line in your copy's manifest to `llm_mode: managed` and skip this step: no credential or endpoint is bound. The models in `agents/*.yaml` must then be ones the managed gateway serves. The mode is fixed when a version is built, so it applies from the next version built from your default branch. With it, the agent's model calls, and so the source it reads, go through Introspection's model gateway and not to an endpoint you chose.
 
 3. Turn on required-review branch protection on every branch the agent can push to: a token with `contents: write` and `pull_requests: write` could otherwise merge.
 4. `introspection check`, then merge to build a version, and start a chat on the runtime: "Check my code for post-quantum risks".
