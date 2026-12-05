@@ -14,7 +14,7 @@ function tools(file) {
 
 test("no subagent can write or edit a file: each one reports to the lead", () => {
   const subagents = fs.readdirSync(AGENTS).filter((f) => f.endsWith(".yaml") && f !== "agent.yaml");
-  assert.ok(subagents.length >= 2);
+  assert.ok(subagents.length >= 1);
   for (const file of subagents) {
     const names = tools(file);
     assert.ok(names.length > 0, file);
@@ -22,6 +22,14 @@ test("no subagent can write or edit a file: each one reports to the lead", () =>
   }
 });
 
-test("the verifier reads and runs the repository's checks", () => {
-  assert.deepEqual(tools("pqc-verifier.yaml").sort(), ["bash", "find", "grep", "ls", "read"]);
+test("the lead keeps a subagent, so it has the agent tool and its review action, and declares no reviewer of its own", () => {
+  const lead = fs.readFileSync(path.join(AGENTS, "agent.yaml"), "utf8");
+  assert.match(lead, /^subagents:\n {2}- pqc-reader\n/m);
+  assert.ok(!fs.existsSync(path.join(AGENTS, "pqc-verifier.yaml")));
+  assert.doesNotMatch(lead, /verifier/);
+});
+
+test("the lead leaves keeping the person informed to the Recipes library", () => {
+  const lead = fs.readFileSync(path.join(AGENTS, "agent.yaml"), "utf8");
+  assert.doesNotMatch(lead, /Keep the person informed/);
 });

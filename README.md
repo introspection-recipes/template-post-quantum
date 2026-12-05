@@ -15,25 +15,36 @@ flowchart TD
     mode -- no --> review{{"REVIEW<br/>The person decides each card:<br/>approve, comment, or request changes"}}
     review -- not approved --> skip(["No change for that area"])
     review -- "approved: a person's task, or a wait" --> steps(["The steps or the review date are written.<br/>Nothing is changed"])
-    review -- "approved: a code change" --> choice{{"Would you like a different model to review<br/>the pull requests before they're marked ready?"}}
-    choice --> fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree and runs the checks"]
-    fix -- "already met" --> met(["The evidence is written.<br/>Nothing is changed"])
-    fix --> gate{"GATE<br/>Is this area approved, by the review<br/>or by the task that started the run?"}
+    review -- "approved: a code change" --> fix
+    fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree and runs the checks"]
+    fix --> gate{"GATE<br/>Is this area approved?"}
     gate -- no --> refused(["Refused"])
-    gate -- "yes, and the person answered<br/>No, open them ready" --> ready(["Pull request opened ready on pq/area.<br/>A person merges"])
-    gate -- "yes, and the person answered<br/>Yes, review first" --> draft(["Draft pull request opened on pq/area"])
-    draft --> verify[["VERIFIER, a different model<br/>tries to break the draft<br/>reports, never commits"]]
-    verify -- "fails, at most twice" --> refix["The lead checks each problem and fixes<br/>the confirmed ones with new commits"]
-    refix --> verify
-    verify -- passes --> marked(["Marked ready for review.<br/>A person merges"])
-    verify -- "still fails" --> kept(["Left a draft,<br/>with the problems still open"])
+    gate -- yes --> draft(["Draft pull request opened on pq/area"])
+    draft --> ci["CI<br/>The lead confirms the draft and waits for its checks,<br/>at most 60 minutes and two fixes for a failure the change caused"]
+    ci -- "still failing, or running<br/>after 60 minutes" --> held(["Left a draft, checks_failed or checks_pending,<br/>with a link to its checks"])
+    ci -- "green" --> choice{{"Asked at the first green CI, and the answer holds:<br/>would you like a different model<br/>to review it before it's marked ready?"}}
+    choice -- "No, I have my own review process" --> marked(["Marked ready for review.<br/>A person merges"])
+    choice -- "Yes, review first" --> verify[["REVIEWER, the Recipes library's built-in one<br/>GPT-6.2 Astra by default<br/>reads the brief, runs nothing, changes nothing"]]
+    verify -- "a blocking problem" --> refix["The lead checks each blocking problem, fixes<br/>the confirmed ones with new commits,<br/>and lists the minor ones for the person"]
+    refix --> verify2[["SECOND REVIEW, the last<br/>checks the blocking problems are fixed<br/>and reviews only the new diff"]]
+    verify -- "no blocking problem,<br/>or interrupted: no more fixes" --> green{"CI on the final commit,<br/>whatever the review found"}
+    verify2 --> green
+    green -- "review passed, CI green" --> marked
+    green -- "CI failing, or still running<br/>after 60 minutes" --> draftci(["Left a draft,<br/>checks_failed or checks_pending"])
+    green -- "a blocking problem stands,<br/>or the review was interrupted" --> kept(["Left a draft, review_failed,<br/>with what is still open"])
 ```
 
 Each card is an outcome the person approves, not a mechanism: what will hold afterwards, where in the code, what changes, what keeps working for clients that have not changed, what they would still do themselves (generate a key, deploy), and how it is checked.
 
-When the person approves at least one code change, the agent asks once whether a different model should review each pull request before it is marked ready. **Yes, review first** opens each one as a draft; the verifier, on GPT-6.2 Astra, reviews it and replies with the problems it finds, changing nothing; the lead checks each problem the verifier reports against the code, fixes the confirmed ones with new commits, and has it reviewed again, at most twice; and only a draft that passes is marked ready. One that still fails stays a draft, recorded `pr_draft` with the problems. **No, open them ready** opens each pull request ready for review once the repository's own checks pass, for teams whose own review tools pick a pull request up when it is ready; no verifier runs.
+Each approved change follows the Recipes library's shared pull-request flow, the `review` skill's "From pull request to ready", the same in every coding-agent Recipe that uses it. This Recipe adds only its branch names, where it records outcomes, and what the review brief carries.
 
-The verifier is a different model family from the lead on purpose, so its review does not share the author's blind spots.
+- **A draft first.** Each pull request opens as a draft on `pq/<area>`, and the lead confirms it exists at the commit it pushed.
+- **CI before anything else.** The lead waits for the draft's checks, 15 minutes at a time and at most 60 minutes in all, and fixes a failure the change caused with a new commit, at most two. A failure is recorded as pre-existing, and not fixed, only when the same check fails the same way on the base branch. A pull request that shows no checks yet is not taken to have none: the lead polls `gh pr checks` every 20 seconds for at most 3 minutes, and records `none` only when no check registers and no workflow runs on pull requests. When CI is still failing or running at the end, the pull request stays a draft, `checks_failed` or `checks_pending`, nothing is asked and no review starts, and the lead gives the link to its checks.
+- **Then one question.** Once a pull request's CI is green, the lead asks once whether a different model should review it before it is marked ready, and the answer holds for the rest of the run. **No, I have my own review process** marks it ready (`verifier` `skipped`), for teams whose existing reviewers, including any AI review agents, take it from there. **Yes, review first**, or no answer, starts a review.
+- **The review.** The reviewer is the Recipes library's built-in one, started with the agent tool's `review` action, on GPT-6.2 Astra by default: a different model family from the lead on purpose, so its review does not share the author's blind spots. It reads the brief and the changed files, runs no commands and changes nothing, so the lead's brief carries what it weighs: the card, the diff, the checks the lead ran on the change and on the unchanged repository, the scanner's comparison, and the rules the change follows. It replies with each problem as `blocking` (wrong or broken behaviour, a false claim, a security issue, a check the change makes fail, or a piece the card promised that is missing) or `minor`; a review fails only on a blocking one. The lead checks each blocking problem against the code, fixes the confirmed ones with new commits, and has it reviewed once more, scoped to the diff since: at most two reviews, never a third. Minor problems are listed for the person, since the pull request's body is written once. A review that ends without a verdict is recorded `interrupted` and ends the review: nothing more is fixed or reviewed, and the draft stays with `review_failed`.
+- **Ready only when green.** After the last review the lead checks CI again on the final commit. A draft is marked ready only when the review passed and every required check passed, was skipped, or fails the same way on the base branch; otherwise it stays a draft, with `checks_failed`, `checks_pending` or `review_failed`.
+
+`decisions.json` and `summary.json` record each pull request's outcome, the review (`pass`, `fail`, `interrupted`, `skipped`, or none when CI was never green) and its CI state on its final commit (`pass`, `fail`, `pending` or `none`).
 
 ## Who can do what
 
@@ -41,11 +52,11 @@ The verifier is a different model family from the lead on purpose, so its review
 | --- | --- | --- | --- | --- |
 | Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Pull requests, as drafts or ready, for approved areas only, and marking its own drafts ready |
 | Reader | Claude Sonnet 5.5 | Yes | No: it has no shell and no write tool | No |
-| Verifier | GPT-6.2 Astra, a different model family on purpose | Yes | Checks a commit out in its own worktree to run the checks; edits no file and never commits | No: it reads the draft with git, and replies to the lead |
+| Reviewer | GPT-6.2 Astra by default: the Recipes library's built-in reviewer, a different model family on purpose | Yes, what the brief names | No: it runs no commands and has no write tool | No: it replies to the lead |
 
 Three rules are held by `extensions/gate.mjs`, which refuses the tool call, as well as by the instructions:
 
-- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and so is a branch it would make. No subagent has a `write` or `edit` tool, and the gate refuses one should it be given: the verifier replies with its verdict and the lead writes it to `verification/`. What the verifier runs in its shell to check out a commit and run the checks is not confined.
+- **Only the lead commits, pushes or writes to the Git host.** A subagent's commit, push or `gh` command is refused, and so is a branch it would make. No subagent has a `write` or `edit` tool, and the gate refuses one should it be given: the reviewer replies with its verdict and the lead writes it to `verification/`. The gate tells the lead from a subagent by its session, not by its name, so the Recipes library's built-in reviewer is refused `gh` like any other subagent; it has no shell in any case.
 - **Nothing is published without the person's approval.** A push names only `pq/<area>` branches, and it, `gh pr create --head pq/<area>` (with `--draft` or without) and `gh pr ready pq/<area>` run only after the review step returned an approval for that area's card. `gh pr ready` takes only that branch name: a number, a URL, no argument (the current branch) and `--undo` are refused. A report-only run has no approvals, so it publishes nothing. The only things written to the Git host are that pull request and marking it ready: a merge, a plain forced push, a push to any other branch, and every other `gh` write are refused.
 - **The person's checkout is left as it is.** A command that changes a checkout (`commit`, `checkout`, `reset`, `clean` and the like) runs only in a worktree under the output folder's `worktrees/` directory. What a worktree shares with the checkout is the person's, and the plain ways to change it are refused: `git stash`, a write to the configuration or the remotes, a worktree on a branch that is not `pq/`, and deleting, renaming, copying over or moving a branch whose name does not start with `pq/`. The lead's own `write` and `edit` tools are not gated.
 
@@ -58,13 +69,12 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | Path | What it is |
 | --- | --- |
 | `SYSTEM.md` | Trust, scope and the in-boundary rules |
-| `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the two subagents |
+| `agents/agent.yaml` | The lead: `ask_user_question`, `introspection_open`, `review_artifacts`, `show_artifact`, and the reader subagent, which gives it the agent tool and its `review` action |
 | `agents/pqc-reader.yaml` | Reads one area and replies with its notes; it cannot change anything |
-| `agents/pqc-verifier.yaml` | Reviews a draft pull request it did not write, on a different model family, in its own worktree, and tries to show it fails |
 | `skills/pq-connect` | Find or connect the code; set up the output where git never tracks it |
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
-| `skills/pq-review` | Grouping into at most eight areas, `cards.mjs`, which checks them and writes the cards, and the question on an independent review |
-| `skills/pq-fix` | Fix, pull request, independent review, and `summary.mjs` |
+| `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
+| `skills/pq-fix` | Fix, the draft pull request, what this Recipe adds to the shared flow (branch names, outcomes, the review brief), and `summary.mjs` |
 | `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
 | `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record; the decisions are in `lib/gate.mjs` |
@@ -110,7 +120,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
    introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
    ```
 
-   `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, open them ready** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
+   `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, I have my own review process** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
 
 ## Deploy on the platform
 
@@ -172,7 +182,7 @@ introspection bindings endpoints create --kind llm --name anthropic \
   --header 'x-api-key=${ANTHROPIC_API_KEY}' -r post-quantum
 ```
 
-Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The verifier (`agents/pqc-verifier.yaml`) runs on `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. Set it to a model your endpoint serves, of another family where it serves one, or answer **No, open them ready** when the agent asks about an independent review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
+Set `ai.model` in `agents/*.yaml` to match the endpoint's provider. The reviewer is the Recipes library's built-in one, on its default `openai/gpt-6.2-astra`, a different model family from the lead on purpose, so its review does not share the author's blind spots. To use a model your endpoint serves, of another family where it serves one, add `"model": "<provider>/<model_id>"` to the review call in `skills/pq-fix/SKILL.md`, or answer **No, I have my own review process** when the agent asks about a review. The mode is fixed when a version is built, so a change applies from the next version built from your default branch.
 
 ## Develop
 
@@ -186,7 +196,7 @@ introspection check    # needs Node.js 24
 - **Run end to end so far:** in a staging sandbox on Introspection's managed models, against a small sample repository; and on one machine with the person's own model key, against one real codebase. **Not yet run:** on a customer's own data plane, with a customer's model endpoint bound on the platform, from another agent, or on a codebase its authors did not write.
 - The scanner finds places to read. It misses algorithms a library picks by default, configuration generated at build time, and anything outside the tree, which is why the readers and the local run exist.
 - Without live observation, a finding says what the code does, not what a deployment runs.
-- A passing verifier shows the change passes the repository's checks and the verifier's attempts to break it, not that the migration is complete. With **No, open them ready**, no verifier runs: the pull request has passed only the lead's own checks until your review tools read it.
+- A passing review shows the reviewer found no blocking problem in the brief and the changed files, not that the migration is complete; it runs no checks itself, and relies on the output the lead gives it and on CI. With **No, I have my own review process**, no review runs: the pull request has passed CI and the lead's own checks until your review tools read it.
 
 ## Credits
 

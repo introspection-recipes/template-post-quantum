@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { areaOfCard, createGate, reviewsFromText } from "../extensions/lib/gate.mjs";
+import { isLead } from "../extensions/lib/session.mjs";
 
 const OUT = "/home/u/pq-check/outputs/pq";
 const HOME_OUT = "/home/u/src/app/.pq";
@@ -37,6 +38,32 @@ test("a subagent cannot commit, push, change a branch or use gh", () => {
   assert.match(bash(gate, "gh pr ready pq/a1"), /Only the lead uses gh/);
 });
 
+test("every subagent is refused gh, the Recipes library's built-in reviewer included, by its session and not by its name", () => {
+  for (const agent of ["pqc-reader", "reviewer", "any-other-name"]) {
+    const gate = createGate({ lead: isLead({ agent: { name: agent }, session: { role: "subagent" } }) });
+    for (const command of ["gh pr view pq/a1", "gh pr checks pq/a1", "gh pr ready pq/a1", "gh run view 123 --log-failed"]) {
+      assert.match(bash(gate, command), /Only the lead uses gh/, `${agent}: ${command}`);
+    }
+  }
+});
+
+test("the lead runs the shared pull-request flow: a draft, its CI, and gh pr ready", () => {
+  const gate = createGate({ lead: isLead({ agent: { name: "agent" }, session: { role: "root" } }) });
+  gate.recordReview({ reviews: [{ path: card("a1"), decision: "approved" }] });
+  for (const command of [
+    "gh pr list --state open --head pq/a1",
+    "gh pr create --draft --head pq/a1 --title x --body-file b.md",
+    "gh pr view pq/a1 --json url,isDraft,headRefOid",
+    "gh pr checks pq/a1",
+    "gh pr checks pq/a1 --watch --fail-fast",
+    "gh run list --event pull_request --limit 5 --json workflowName,headBranch",
+    "gh run view 123 --log-failed",
+    "gh pr ready pq/a1",
+  ]) {
+    assert.equal(bash(gate, command), null, command);
+  }
+});
+
 test("a subagent writes and edits no file, its own worktree included", () => {
   const gate = createGate({ lead: false });
   const write = (path, cwd = OUT) => gate.check("write", { path }, cwd);
@@ -66,7 +93,7 @@ test("a subagent may check a commit out in a worktree and run the repository's c
   assert.equal(bash(gate, `cd ${OUT}/worktrees/verify-a1 && git checkout abc123 && npm test`), null);
   assert.equal(bash(gate, "git log --oneline -5 && git diff HEAD~1 --stat"), null);
   assert.equal(bash(gate, `git worktree remove ${OUT}/worktrees/verify-a1`), null);
-  // As a verifier wrote them in a real run: $PWD, and a second worktree beside its own.
+  // As a subagent wrote them in a real run: $PWD, and a second worktree beside its own.
   assert.equal(bash(gate, `cd ${OUT}; git -C ${CHECKOUT} worktree add --detach $PWD/worktrees/verify-a2 2d33dad 2>&1 | tail -2`), null);
   assert.equal(bash(gate, `cd ${OUT}/worktrees/verify-a2 && git worktree add --detach ../verify-a2-base 6004cf6 >/dev/null 2>&1`), null);
   assert.match(bash(gate, `cd ${CHECKOUT}; git worktree add --detach $PWD/worktrees/x HEAD`), /git worktree add is refused/);
@@ -179,6 +206,36 @@ test("gh reads, and writes nothing but an approved pull request", () => {
   assert.equal(bash(gate, "gh api repos/o/r/pulls --paginate --jq '.[].number'"), null);
   assert.equal(bash(gate, "gh pr list --state open --json number,files && gh pr view 12 --json title"), null);
   assert.equal(bash(gate, "gh pr -R o/r list && gh repo view --json defaultBranchRef && gh search prs pq"), null);
+});
+
+test("the lead reads a draft's checks and their logs, and changes no run", () => {
+  const gate = lead([card("a1")]);
+  for (const command of [
+    "gh pr view pq/a1 --json url,isDraft,headRefOid",
+    "gh pr checks pq/a1 --watch --fail-fast",
+    // The bounded poll for checks to register: --watch exits at once while there are none.
+    `end=$((SECONDS + 180))
+while :; do
+  out=$(gh pr checks pq/a1 2>&1)
+  case $out in *"no checks reported"*) ;; *) break ;; esac
+  [ "$SECONDS" -ge "$end" ] && break
+  sleep 20
+done
+printf '%s\n' "$out"`,
+    "gh pr checks pq/a1 --required",
+    "gh pr checks pq/a1 --json name,state,link",
+    "gh run view 123 --log-failed",
+    "gh run list --branch main --workflow ci.yml --limit 5 --json conclusion,headSha",
+  ]) {
+    assert.equal(bash(gate, command), null, command);
+  }
+  for (const command of ["gh run rerun 123 --failed", "gh run cancel 123", "gh run delete 123"]) {
+    assert.match(bash(gate, command), /is refused: this Recipe opens pull requests/, command);
+  }
+  const helper = createGate({ lead: false });
+  for (const command of ["gh pr checks pq/a1 --watch --fail-fast", "gh run view 123 --log-failed"]) {
+    assert.match(bash(helper, command), /Only the lead uses gh/, command);
+  }
 });
 
 test("a checkout is changed only in a worktree under the output folder", () => {
