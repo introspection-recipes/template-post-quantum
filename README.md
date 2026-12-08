@@ -98,11 +98,12 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
 1. Install the Introspection CLI and Pi (once; needs Node.js 24 or later):
 
    ```bash
-   npm install -g @introspection-ai/cli @earendil-works/pi-coding-agent
+   npm install -g @introspection-ai/cli
+   introspection setup           # installs Pi and the Recipes extension
    pi auth login anthropic       # sign in with your Claude account, or add --api-key
    ```
 
-   The first run installs the Recipes extension Pi needs; nothing else is required.
+   Instead of signing Pi in, you can set the model provider's key in the shell that runs `introspection local`, such as `ANTHROPIC_API_KEY`.
 
 2. Make your own copy of this Recipe (once), in a folder that is not inside a git repository:
 
@@ -111,7 +112,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
    introspection init post-quantum --template template-post-quantum
    ```
 
-   `init` copies this template without its history into `~/src/post-quantum`, a repository of its own that you can change, commit and later deploy. Run it outside the repository you want checked: inside a git repository, `init` adds the Recipe to that repository instead. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
+   `init` copies this template without its history into `~/src/post-quantum`, a repository of its own that you can change, commit and later deploy. Run it outside the repository you want checked: inside a git repository, `init` adds the Recipe to that repository instead.
 
 3. Run it from inside the repository you want checked:
 
@@ -120,7 +121,7 @@ The scripts are plain Node.js with no dependencies, so the output files are chec
    introspection local --work-dir ~/src/post-quantum -- "Check this repository for post-quantum risks"
    ```
 
-   `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The model is your local Pi configuration's. The verifier asks for `openai/gpt-6.2-astra`: if your Pi cannot reach it, answer **No, I have my own review process** when asked about an independent review, or set the verifier's `ai.model` in your copy to a model it can reach, ideally of a different family from the lead's.
+   `--work-dir` only tells the CLI where the Recipe is; the agent checks the repository you are in, and nothing is cloned. Ask for "a report only" to change nothing, or name paths to leave out ("skip apps/legacy-vpn"): they are recorded in `run.json` and listed in `THREATS.md`. The results go to `.pq/` at the root of your repository, which the agent adds to `.git/info/exclude` so git never sees it; delete the folder when you are done. Pi also leaves a `.pi/` folder of its own session state in the directory it runs in; delete it too, or add it to your ignore list. The agents run on the models their `agents/*.yaml` name (`anthropic/claude-opus-5-5` for the lead, `anthropic/claude-sonnet-5-5` for the readers), so Pi needs that provider's key. The reviewer is the Recipes library's built-in one, on `openai/gpt-6.2-astra` by default: if your Pi cannot reach it, answer **No, I have my own review process** when asked about an independent review, or name a model it can reach in the review call, as [Use your own model endpoint](#use-your-own-model-endpoint-llm_mode-byok) says, ideally of a different family from the lead's.
 
 ## Deploy on the platform
 
@@ -160,7 +161,7 @@ Tell it which repositories to check. When the runtime is ready, start a chat on 
 
    To check several repositories, add each one and list it under `runtime.github.repositories` in `.introspection/post-quantum.yaml`.
 
-   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match. The template is private, so your git credentials must reach `introspection-recipes/template-post-quantum`.
+   Keep the name `post-quantum`, so the manifest stays `.introspection/post-quantum.yaml` and the `-r post-quantum` commands below match.
 
    The platform clones only what this grant names, and a task's `--repository` outside it is dropped. A repository connected later in a chat needs adding here and deploying again; the agent says so when it happens.
 
@@ -191,6 +192,10 @@ npm test               # the scripts' and the extensions' tests
 introspection check    # needs Node.js 24
 ```
 
+A passing `check` is not proof that the agent behaves: run the Recipe on a git copy of `test/fixtures/sample-service`, from inside that copy, with `introspection local --work-dir <this Recipe> -p "Check this repository for post-quantum risks. A report only."`, and read what it wrote to `.pq/`.
+
+`skills/pq-targets/SKILL.md` holds the rules a change must meet, which hold for years. What a product or version supports goes stale within months, so it goes in `skills/pq-targets/references/`, one file per product, linked from the References table in `SKILL.md`.
+
 ## Limits
 
 - **Run end to end so far:** in a staging sandbox on Introspection's managed models, against a small sample repository; and on one machine with the person's own model key, against one real codebase. **Not yet run:** on a customer's own data plane, with a customer's model endpoint bound on the platform, from another agent, or on a codebase its authors did not write.
@@ -200,7 +205,7 @@ introspection check    # needs Node.js 24
 
 ## Credits
 
-The shape of the scan, one lead with six helpers on fixed areas, one finding per distinct fact, three bands kept small, and "test the unchanged code before changing it", follows the method Factory published and measured in [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) (MIT). The text and code here are written for this Recipe. The clone and pull-request mechanics come from [`slack-coding-agent`](https://github.com/introspection-recipes/slack-coding-agent).
+The shape of the scan, one lead with six helpers on fixed areas, one finding per distinct fact, three bands kept small, "test the unchanged code before changing it", and a `SKILL.md` that routes to topic files for the detail, follows the method Factory published and measured in [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) (MIT). The text and code here are written for this Recipe. The clone and pull-request mechanics come from [`slack-coding-agent`](https://github.com/introspection-recipes/slack-coding-agent).
 
 ## License
 
