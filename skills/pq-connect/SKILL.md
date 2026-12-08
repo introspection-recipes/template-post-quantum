@@ -63,7 +63,7 @@ Before anything is scanned or changed, read how the repository is built and test
 [ { "command": "make lint-pins", "covers": ["Dockerfile", ".python-version"], "installed": true, "cost": "cheap", "ci": "pre-commit.yml" } ]
 ```
 
-`covers` is the paths or file kinds it checks; `installed` whether its tools are on this machine now; `cost` is `cheap` (under a minute), `slow`, or `expensive` (an image build, a cluster or a service stack); `ci` the workflow that already runs it on a pull request, if one does. Read the files; never run a command to find out what it does. The scan, the fix and the verifier all use this file, and nobody rediscovers it.
+`covers` is the paths or file kinds it checks; `installed` whether its tools are on this machine now; `cost` is `cheap` (under a minute), `slow`, or `expensive` (an image build, a cluster or a service stack); `ci` the workflow that already runs it on a pull request, if one does. Read the files; never run a command to find out what it does. The scan, the fix and the review's brief all use this file, and nobody rediscovers it.
 
 ## Done when
 
