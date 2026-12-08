@@ -1,0 +1,31 @@
+# Common servers and runtimes
+
+What each product supported when this file was written. The installed version's documentation wins where they differ.
+
+Libraries and proxies that offer `X25519MLKEM768`: OpenSSL 3.5+, BoringSSL, Go 1.24+ by default, Envoy through `ecdh_curves`, by default from 1.40.
+
+Most open-source servers do not choose TLS key-exchange groups themselves: the TLS library they are built with does. Find which library and version each one links (`openssl version`, the image's packages, the runtime's own version string), then look for a setting that pins a list and so removes the hybrid. What follows is what each project offered when this skill was written; read the installed version's documentation at task time, and never propose a setting the installed version does not have. Where a server has no setting and its library cannot offer the hybrid, the target is upgrading the image or runtime, or `wait`; terminating TLS at a proxy that offers it is an option only where the hop behind the proxy stays inside one host or a protected network.
+
+| Server or runtime | Where the groups are set | Notes |
+| --- | --- | --- |
+| Anything linked to OpenSSL 3.5+ | Library default offers `X25519MLKEM768` first, with `X25519MLKEM768` and `X25519` key shares; a `Groups` line in `openssl.cnf` (`[system_default_sect]`) overrides it | The usual answer for a server with no groups setting of its own: upgrade the base image's OpenSSL, and check no `openssl.cnf` pins a list. GnuTLS (3.8.8+, priority strings, not default), wolfSSL (5.8.0+), LibreSSL (4.3+) and AWS-LC also offer the hybrid |
+| PostgreSQL | `ssl_groups` (PostgreSQL 18+, a colon-separated list; `ssl_ecdh_curve` remains an alias). Its default `X25519:prime256v1` leaves the hybrid **out**, so a PostgreSQL 18 server needs `ssl_groups = 'X25519MLKEM768:X25519:prime256v1'`. Before 18, `ssl_ecdh_curve` takes one curve and cannot offer the hybrid beside a classical fallback: upgrade first | libpq has no groups parameter and takes the linked OpenSSL's defaults. Check `sslmode` in connection strings is `verify-full` or `verify-ca`; a weaker mode accepts any certificate |
+| PgBouncer | Two hops. Applications to PgBouncer: `client_tls_*`; `client_tls_ecdhcurve` takes `auto` (the default), `none` or **one** classical curve, so it cannot name the hybrid. PgBouncer to PostgreSQL: `server_tls_*`, with **no** curve or groups setting | Leave `client_tls_ecdhcurve` at `auto` (a single named curve removes the hybrid) and link OpenSSL 3.5+: both hops then take OpenSSL's defaults. Check both hops; `server_tls_sslmode` must verify the certificate |
+| MySQL | `tls_kex` (and `admin_tls_kex`, `replication_tls_kex`, `group_replication_tls_kex`, `mysqlx_tls_kex`), a colon list; empty takes the server default, which puts post-quantum groups first. Clients: `--tls-kex` | Needs OpenSSL 3.5+ and a release that has `tls_kex`; `*_force_pqc` refuses classical-only clients, so it is never part of the first step |
+| MariaDB | No groups setting; with OpenSSL 3.5+ it negotiates `X25519MLKEM768` on its own | Upgrade the server image's TLS library |
+| Redis | `tls-groups` (Redis 8.12+); groups otherwise come from the linked OpenSSL | Clients connect with `rediss://` or a TLS flag; a plain `redis://` to a remote host is unencrypted, a finding of its own beyond this check |
+| Valkey | No groups setting in released versions; groups come from the linked OpenSSL | Leave any pinned OpenSSL configuration out and link OpenSSL 3.5+ |
+| MongoDB | No groups setting (`net.tls.*`, `opensslCipherConfig` only) | OpenSSL on Linux, so OpenSSL 3.5+ builds offer the hybrid; the native TLS stacks on Windows and macOS do not. Otherwise `wait` |
+| nginx | `ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;` | Needs OpenSSL 3.5+ or BoringSSL; the default `auto` takes the library's list |
+| Apache httpd | `SSLOpenSSLConfCmd Groups X25519MLKEM768:X25519:prime256v1` | Same library requirement |
+| HAProxy | `curves` on a `bind` line; `ssl-default-bind-curves` and `ssl-default-server-curves` in `global` | HAProxy documents the hybrid on its AWS-LC builds; with OpenSSL 3.5 check with one handshake |
+| Envoy | `ecdh_curves` on a TLS context: [Internal key exchange at Envoy](envoy.md#internal-key-exchange-at-envoy) | Envoy 1.40+ offers the hybrid by default |
+| Go services (Caddy, Traefik, etcd, Kubernetes 1.33+, Vault, Consul, CockroachDB, most cloud-native tools) | Go 1.24+ offers `X25519MLKEM768` by default (1.26+ also `SecP256r1MLKEM768`); `CurvePreferences` (Traefik `curvePreferences`, Caddy `curves`) or `GODEBUG=tlsmlkem=0` removes it | Often no change beyond the Go version: check the binary's build version and that nothing pins the list. Go 1.27+ has ML-DSA in `crypto/x509` and TLS |
+| Rust services | rustls 0.23.27+ with the `aws-lc-rs` provider prefers `X25519MLKEM768` by default | Check the rustls version and provider in the lockfile; the `ring` provider does not offer it |
+| Java services (Kafka, Elasticsearch, Cassandra, Keycloak, Tomcat, Spring) | JDK 27+ offers `X25519MLKEM768` first by default; `jdk.tls.namedGroups` or `SSLParameters.setNamedGroups` sets the list | On an older JDK, upgrade the JDK or `wait`; a pinned `jdk.tls.namedGroups` removes the hybrid |
+| Node.js | `ecdhCurve` on a TLS context, `tls.DEFAULT_ECDH_CURVE`; the default `auto` keeps OpenSSL's list | Node 22.20+ and 24.5+ bundle OpenSSL 3.5; check `process.versions.openssl` |
+| Python | The `ssl` module uses the linked OpenSSL; `SSLContext.set_groups` (3.15+) sets a list, `set_ecdh_curve` pins one curve and so removes the hybrid | Check `ssl.OPENSSL_VERSION` in the image |
+| Erlang and Elixir (RabbitMQ, EMQX) | The `ssl` application's `supported_groups`: `x25519mlkem768` from OTP 28.3 (`ssl` 11.5) | RabbitMQ follows the OTP version it runs on |
+| OpenSSH | `mlkem768x25519-sha256` is the default from OpenSSH 10.0 (9.9 has it); `sntrup761x25519-sha512` from 8.5 | Put one first in `KexAlgorithms`; host and user keys stay classical |
+
+The same holds for each connection a service makes to these servers: the client's library decides what it offers, so a server that offers the hybrid still negotiates a classical group with an older client, which is expected during the transition and named on the card.

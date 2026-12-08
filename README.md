@@ -75,7 +75,7 @@ A subagent's run ends when it replies. Only the lead's turns are continued until
 | `skills/pq-scan` | The method, `scan.mjs` (places to read, never source text), `owners.mjs` (each path read by one reader) and `validate.mjs` (the findings contract) |
 | `skills/pq-review` | Grouping into at most eight areas, and `cards.mjs`, which checks them and writes the cards |
 | `skills/pq-fix` | Fix, the draft pull request, what this Recipe adds to the shared flow (branch names, outcomes, the review brief), and `summary.mjs` |
-| `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use |
+| `skills/pq-targets` | What is at risk, the bands, and the migration target for each kind of use; `references/` holds what each product and version supports |
 | `extensions/continue-until.mjs` | Keeps the lead's check going across turns until `summary.mjs` writes `summary.json`, up to 12 continuations (`MAX_CONTINUATIONS`). Registered for the lead alone; `lib/continue-until.mjs` is the same file as slack-coding-agent's, but with its own done signal |
 | `extensions/gate.mjs` | Refuses a tool call that breaks one of the three rules above. It reads the approvals from the review's answers in the session's own record; the decisions are in `lib/gate.mjs` |
 
