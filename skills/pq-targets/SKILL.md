@@ -34,7 +34,7 @@ NIST's replacements, final since August 2024:
 | FIPS 204 | ML-DSA (44, 65, 87) | Signatures |
 | FIPS 205 | SLH-DSA | Signatures, hash-based, larger and slower; for long-lived roots |
 
-NIST IR 8547 (initial public draft, November 2024) proposes the transition: 112-bit classical public-key algorithms deprecated after 2030, all of them disallowed after 2035.
+NIST IR 8547 (final, October 2026) sets the transition: every quantum-vulnerable signature algorithm and key-establishment scheme is deprecated after 2030 and disallowed under NIST standards after 2035.
 
 ## Two threats, by role
 
@@ -72,7 +72,7 @@ The smallest change that reaches the target wins. Add the post-quantum option al
 | Data encrypted to a public key (envelopes, JWE, PGP, backups) | The format's own post-quantum or hybrid mode, with a version marker; readers before writers | The format defines one. If not, `wait`; never invent one. Re-encrypting old data is a person's decision |
 | Asymmetric KMS or HSM key | The provider's ML-DSA or ML-KEM key spec | Creating the key is a `human_task`; the code change makes the key id and algorithm configurable |
 | Managed cloud load balancer TLS | The provider's post-quantum security policy, which offers `X25519MLKEM768` and falls back to classical groups, on the client hop and the hop to targets: [cloud-load-balancers.md](references/cloud-load-balancers.md) | A pinned policy name in charts, ingress annotations or infrastructure code is the setting; the change is that name. A provider the reference does not list is `unverified` until its documentation in the repository or a pinned module says so |
-| Public certificates (ACME, public CAs) | What the issuer offers; today classical | `wait`: browsers and public CAs do not issue or accept ML-DSA certificates yet |
+| Public certificates (ACME, public CAs) | What the issuer offers; today classical | `wait`: no public CA issues ML-DSA certificates; browsers that accept ML-DSA do so only for a private PKI: [cert-manager.md](references/cert-manager.md) |
 | Release and artifact signing | A second signature with ML-DSA or SLH-DSA where the format allows it; verifiers first | The signing tool's version |
 | A library default | Often already hybrid after an upgrade: test first | The installed version |
 | Nothing available yet | `wait`: what is awaited and when to look again; meanwhile shorter key and token lifetimes | |
