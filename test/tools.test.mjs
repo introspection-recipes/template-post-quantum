@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { compareScans, createTools } from "../extensions/lib/tools.mjs";
+import { COMMITTER, compareScans, createTools } from "../extensions/lib/tools.mjs";
 import { summarize } from "../skills/pq-fix/summary.mjs";
 import { area, finding } from "./helpers.mjs";
 
@@ -120,15 +120,35 @@ test("publish_area commits, pushes and opens one draft, then updates its body on
   assert.ok(s.calls.some((c) => c.startsWith("pr edit pq/a1 --title feat(auth): retitled")));
 });
 
-test("publish_area says what failed and leaves the step to the lead when the environment does not fit", async () => {
-  const s = setup({ remotes: ["upstream", "fork"] });
+test("publish_area commits as the Recipe where no one is set to commit, and pushes to the remote the person's branch tracks", async () => {
+  const s = setup({ remotes: ["fork", "upstream"] });
+  s.git(["push", "-q", "-u", "upstream", "main"], s.checkout);
+  const { worktree } = await s.tools.prepareArea("A1");
+  s.git(["config", "--unset", "user.name"], s.checkout);
+  s.git(["config", "--unset", "user.email"], s.checkout);
+  // Git would otherwise guess an address from the machine.
+  s.git(["config", "user.useConfigOnly", "true"], s.checkout);
+  fs.writeFileSync(path.join(worktree, "x.txt"), "x\n");
+  const env = { ...process.env };
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null";
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  process.env.EMAIL = "";
+  try {
+    await s.tools.publishArea("A1", { message: "m", fields: fields() });
+  } finally {
+    process.env = env;
+  }
+  assert.equal(s.git(["log", "-1", "--format=%an <%ae>", "pq/a1"], s.checkout).trim(), `${COMMITTER.name} <${COMMITTER.email}>`);
+  assert.ok(s.calls.some((c) => c.startsWith("pr create --draft --head pq/a1")));
+});
+
+test("publish_area hands back a commit the checkout's own rules refuse, with git's message", async () => {
+  const s = setup();
   const { worktree } = await s.tools.prepareArea("A1");
   s.git(["config", "commit.gpgsign", "true"], worktree);
   s.git(["config", "gpg.program", "false"], worktree);
   fs.writeFileSync(path.join(worktree, "x.txt"), "x\n");
-  await assert.rejects(s.tools.publishArea("A1", { message: "m", fields: fields() }), /git commit failed in .*\n?Commit there yourself/s);
-  s.git(["-c", "commit.gpgsign=false", "commit", "-q", "-am", "m"], worktree);
-  await assert.rejects(s.tools.publishArea("A1", { fields: fields() }), /remotes fork, upstream, and none is the obvious one/);
+  await assert.rejects(s.tools.publishArea("A1", { message: "m", fields: fields() }), /git commit failed in .*Commit there yourself/s);
 });
 
 test("wait_ci records pass, fail, pending, and none only with its evidence", async () => {
@@ -171,25 +191,43 @@ test("compare_scans names the classical candidates a change brings in, outside t
   assert.deepEqual(result.cited, [{ path: "src/tokens.ts", base: "jwt-alg", head: "jwt-alg" }]);
 });
 
-test("record_review keeps each reply unchanged, at most two, and refuses a verdict its problems contradict", async () => {
+test("record_review keeps each reply as given, decides its verdict from its problems, and keeps at most two", async () => {
   const s = setup();
   await published(s);
-  await assert.rejects(async () => s.tools.recordReview("A1", { reply: passing({ problems: [{ place: "a:1", severity: "blocking", fix: "f" }] }) }), /says pass with 1 blocking/);
-  await assert.rejects(async () => s.tools.recordReview("A1", { reply: "{}" }), /record it as interrupted/);
-  const first = passing({ verdict: "fail", problems: [{ place: "a:1", severity: "blocking", fix: "f" }] });
-  assert.equal(s.tools.recordReview("A1", { reply: JSON.stringify(first) }).verifier, "fail");
+  const blocking = { place: "a:1", severity: "blocking", fix: "f" };
+  const first = passing({ verdict: "pass", problems: [blocking] });
+  assert.equal(s.tools.recordReview("A1", { reply: `\`\`\`json\n${JSON.stringify(first)}\n\`\`\`` }).verifier, "fail");
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.out, "verification", "A1.json"), "utf8")), first);
   assert.equal(s.tools.recordReview("A1", { reply: passing() }).review, 2);
   assert.ok(fs.existsSync(path.join(s.out, "verification", "A1.2.json")));
-  await assert.rejects(async () => s.tools.recordReview("A1", { reply: passing() }), /two reviews/);
+  assert.equal(s.tools.recordReview("A1", { reply: passing() }).recorded, false);
 });
 
-test("an interrupted review ends the area's review", async () => {
+test("a reply with no verdict, or a review that ended, is recorded interrupted and ends the area's review", async () => {
+  for (const input of [{ reply: "I could not read the brief." }, { interrupted: "the reviewer's model has no credential" }]) {
+    const s = setup();
+    await published(s);
+    assert.equal(s.tools.recordReview("A1", input).verifier, "interrupted");
+    assert.match(fs.readFileSync(path.join(s.out, "verification", "A1.md"), "utf8"), /Review 1 was interrupted/);
+    assert.equal(s.tools.recordReview("A1", { reply: passing() }).recorded, false);
+  }
+});
+
+test("record_area records an outcome that is not a pull request, for an approved area", async () => {
   const s = setup();
-  await published(s);
-  assert.equal(s.tools.recordReview("A1", { interrupted: "the reviewer's model refused the endpoint" }).verifier, "interrupted");
-  assert.match(fs.readFileSync(path.join(s.out, "verification", "A1.md"), "utf8"), /interrupted: the reviewer's model/);
-  await assert.rejects(async () => s.tools.recordReview("A1", { reply: passing() }), /interrupted, which ends its review/);
+  assert.deepEqual(s.tools.recordArea("A1", { outcome: "not_needed" }), { recorded: true, outcome: "not_needed" });
+  assert.equal(s.decisions().A1.outcome, "not_needed");
+  assert.equal(s.tools.recordArea("A1", { outcome: "pr_open" }).recorded, false);
+  assert.throws(() => s.tools.recordArea("A2", { outcome: "blocked" }), /A2 has no approval/);
+});
+
+test("write_summary takes each area's decision from the person's answers", async () => {
+  const s = setup();
+  const answers = new Map([["a1", "approved"]]);
+  const tools = createTools({ out: s.out, run: async () => "", approved: () => new Set(["a1"]), answers: () => answers });
+  tools.recordArea("A1", { outcome: "human_task" });
+  const summary = tools.writeSummary();
+  assert.deepEqual([summary.areas[0].decision, summary.areas[0].outcome], ["approved", "human_task"]);
 });
 
 test("mark_ready marks the draft ready only on green CI and a passing review of the head, and the summary agrees", async () => {

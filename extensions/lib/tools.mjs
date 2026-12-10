@@ -22,6 +22,9 @@ import { summarize } from "../../skills/pq-fix/summary.mjs";
 import { scan } from "../../skills/pq-scan/scan.mjs";
 
 export const BRANCH_PREFIX = "pq/";
+// Who commits where the checkout names no one.
+export const COMMITTER = { name: "Post-quantum check", email: "post-quantum-check@users.noreply.localhost" };
+const OUTCOMES = new Set(["not_needed", "blocked", "human_task", "waiting"]);
 const RECIPE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const readJson = (file, fallback) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : fallback);
@@ -35,7 +38,9 @@ const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PASSING = new Set(["pass", "skipping"]);
 const FAILED_RUN = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
 
-export function createTools({ out, run, approved, sleep = realSleep, now = () => Date.now() }) {
+// `approved()` is the set of area keys the person approved, and
+// `answers()` the person's last answer for each area's card.
+export function createTools({ out, run, approved, answers = () => new Map(), sleep = realSleep, now = () => Date.now() }) {
   const runFile = () => readJson(path.join(out, "run.json"), {});
   const decisionsFile = path.join(out, "decisions.json");
   const decisions = () => readJson(decisionsFile, {});
@@ -63,12 +68,20 @@ export function createTools({ out, run, approved, sleep = realSleep, now = () =>
     }
   };
 
-  // The remote the checkout was cloned from: the only one, or `origin`.
+  // The remote to push to: the only one, the one the person's branch tracks,
+  // the one whose address names the repository, or origin.
   async function remote(dir) {
-    const names = (await git(["remote"], dir)).split("\n").map((s) => s.trim()).filter(Boolean);
+    const names = (await git(["remote"], dir)).split("\n").map((n) => n.trim()).filter(Boolean);
+    if (names.length === 0) throw new Error("The checkout has no remote to push to.");
     if (names.length === 1) return names[0];
-    if (names.includes("origin")) return "origin";
-    throw new Error(`The checkout has the remotes ${names.join(", ") || "(none)"}, and none is the obvious one. Push the branch yourself, then call publish_area again.`);
+    const { checkout, repository } = runFile();
+    const tracked = await git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], checkout ?? dir).then((r) => r.trim().split("/")[0], () => null);
+    if (tracked && names.includes(tracked)) return tracked;
+    for (const name of names) {
+      const url = await git(["remote", "get-url", name], dir).catch(() => "");
+      if (repository && url.includes(repository)) return name;
+    }
+    return names.includes("origin") ? "origin" : names[0];
   }
 
   // The workflows failing on the default branch's newest commit that has runs,
@@ -144,7 +157,11 @@ export function createTools({ out, run, approved, sleep = realSleep, now = () =>
         try {
           await git(["commit", "-m", message], dir);
         } catch (error) {
-          throw new Error(`git commit failed in ${dir}: ${String(error.stderr || error.message).trim()}\nCommit there yourself, then call publish_area without a message.`);
+          // A checkout with no one set to commit gets this Recipe's name.
+          if (!/tell me who you are|empty ident|user\.(name|email)/i.test(String(error.stderr ?? error.message))) {
+            throw new Error(`git commit failed in ${dir}: ${String(error.stderr || error.message).trim()}\nCommit there yourself, then call publish_area without a message.`);
+          }
+          await git(["-c", `user.name=${COMMITTER.name}`, "-c", `user.email=${COMMITTER.email}`, "commit", "-m", message], dir);
         }
       }
       const sha = await head(dir);
@@ -227,33 +244,43 @@ export function createTools({ out, run, approved, sleep = realSleep, now = () =>
     // review's reply, unchanged, or a review that ended without a verdict.
     recordReview(area, { independent_review, reply, interrupted }) {
       const { key, id } = need(area);
-      const all = decisions();
       if (typeof independent_review === "boolean") {
+        const all = decisions();
         all.independent_review = independent_review;
         writeJson(decisionsFile, all);
-        if (!independent_review) record(id, { verifier: "skipped" });
       }
       if (reply === undefined && interrupted === undefined) return { independent_review: decisions().independent_review ?? null };
-      if (all[id]?.verifier === "interrupted") throw new Error(`${id}'s review was interrupted, which ends its review: no other is recorded.`);
+      if (decisions()[id]?.verifier === "interrupted") return { recorded: false, note: `${id}'s review was interrupted, which ended its review.` };
       const { count } = lastReview(key, id);
-      if (interrupted !== undefined) {
+      if (count >= 2) return { recorded: false, note: `${id} has had its two reviews.` };
+      let parsed = null;
+      try {
+        parsed = typeof reply === "string" ? JSON.parse(reply.trim().replace(/^```(?:json)?\s*|\s*```$/g, "")) : reply;
+      } catch {
+        parsed = null;
+      }
+      // A reply with no problems list gave no verdict: the review was interrupted.
+      if (interrupted !== undefined || !Array.isArray(parsed?.problems)) {
         const note = path.join(out, "verification", `${id}.md`);
         fs.mkdirSync(path.dirname(note), { recursive: true });
-        fs.appendFileSync(note, `Review ${count + 1} was interrupted: ${interrupted}\n`);
+        fs.appendFileSync(note, `Review ${count + 1} was interrupted: ${interrupted ?? "the reply held no problems list"}\n`);
         record(id, { verifier: "interrupted" });
         return { verifier: "interrupted" };
       }
-      if (count >= 2) throw new Error(`${id} has had two reviews, the most there are.`);
-      const parsed = typeof reply === "string" ? JSON.parse(reply) : reply;
-      if (!["pass", "fail"].includes(parsed?.verdict) || !Array.isArray(parsed?.problems)) {
-        throw new Error("A reply has a verdict, pass or fail, and a problems list. One without them is not a verdict: record it as interrupted.");
-      }
+      // The verdict follows from the problems: a review fails only on a blocking one.
       const blocking = parsed.problems.filter((p) => p?.severity === "blocking").length;
       const verdict = blocking > 0 ? "fail" : "pass";
-      if (parsed.verdict !== verdict) throw new Error(`The reply says ${parsed.verdict} with ${blocking} blocking problems; a review fails only with a blocking one. Ask the reviewer to correct its verdict.`);
       writeJson(path.join(out, "verification", `${id}${count === 1 ? ".2" : ""}.json`), parsed);
       record(id, { verifier: verdict });
       return { verifier: verdict, review: count + 1, blocking, minor: parsed.problems.length - blocking };
+    },
+
+    // Records an approved area's outcome when it is not a pull request.
+    recordArea(area, { outcome, reason }) {
+      const { id } = need(area);
+      if (!OUTCOMES.has(outcome)) return { recorded: false, note: `publish_area and mark_ready record a pull request's outcome; this records ${[...OUTCOMES].join(", ")}.` };
+      record(id, { outcome, reason: reason ?? undefined });
+      return { recorded: true, outcome };
     },
 
     // Marks the draft ready when its head is the commit last pushed, its
@@ -289,7 +316,14 @@ export function createTools({ out, run, approved, sleep = realSleep, now = () =>
       return { ready: true, unmet: [] };
     },
 
+    // Writes summary.json, with each area's decision from the person's answers.
     writeSummary() {
+      const all = decisions();
+      for (const a of readJson(path.join(out, "areas.json"), [])) {
+        const answer = answers().get(a.id.toLowerCase());
+        if (answer) all[a.id] = { ...(all[a.id] ?? {}), decision: answer };
+      }
+      writeJson(decisionsFile, all);
       const summary = summarize(out);
       writeJson(path.join(out, "summary.json"), summary);
       return summary;

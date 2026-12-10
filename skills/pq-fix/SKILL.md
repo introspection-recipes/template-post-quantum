@@ -12,16 +12,17 @@ The tools do the Git and Git-host work, so spend your attention on the change:
 - `wait_ci` waits for the draft's checks and records their state;
 - `write_brief` writes the review brief, and `record_review` records the person's answer and each review's reply;
 - `mark_ready` marks the draft ready when its conditions hold, and otherwise says what is unmet;
+- `record_area` records an outcome that is not a pull request;
 - `write_summary` writes `summary.json`.
 
-When a tool fails on something in this environment (a git or gh error it returns), do that step yourself with `git` or `gh`, the way the error suggests, then carry on with the tools. The gate still checks what you run.
+Only the tools write to the Git host. When `publish_area` cannot commit (the repository's hooks or signing refuse it), commit in the area's worktree yourself and call it again without a message. When a push or the Git host fails, record the area `blocked` with the error and tell the person.
 
 An approved `human_task` area gets its steps written into `$OUT/remediation/<area-id>.md` for the person, and an approved `wait` area its review date; neither changes the repository.
 
 ## Before the first change
 
 - **Plan the pull requests together.** List the files each approved area will change. Two areas that change the same file become one pull request; never two open pull requests that conflict.
-- **Check what is already open.** `gh pr list --state open` and the remote's `pq/` branches: when an open pull request already makes an area's change, or touches the same files, open nothing for that area. Record it `blocked` in `decisions.json` with its link.
+- **Check what is already open.** `gh pr list --state open` and the remote's `pq/` branches: when an open pull request already makes an area's change, or touches the same files, open nothing for that area. Record it `blocked` with `record_area`, naming that pull request.
 - **Choose the checks.** From `$OUT/checks.json`, take the commands that cover the paths each area changes. Run `cheap` ones locally, cheapest first; a `slow` one only when nothing cheaper covers the change; leave an `expensive` one (an image build, a stack) to the CI workflow that already runs it, and name that workflow in the pull request.
 
 ## For each approved `pull_request` area
@@ -39,19 +40,11 @@ An approved `human_task` area gets its steps written into `$OUT/remediation/<are
 
 Never merge, enable auto-merge, mark ready a pull request this run did not open, or push to the default branch.
 
-`decisions.json` holds the person's decision for each area beside its outcome. The tools record a pull request's outcome; record the others yourself: `not_needed`, `blocked` (with `reason`, in words), `human_task` or `waiting`.
-
-```json
-{
-  "independent_review": true,
-  "A1": { "decision": "approved", "comment": null, "outcome": "pr_open", "pull_request": "https://github.com/owner/name/pull/12", "verifier": "pass", "ci": "pass", "preexisting_failures": ["docs-links"] },
-  "A2": { "decision": "approved", "comment": null, "outcome": "pr_draft", "pull_request": "https://github.com/owner/name/pull/13", "ci": "pending", "reason": "checks_pending" }
-}
-```
+The tools record each pull request's outcome. Record an area's other outcomes with `record_area`: `not_needed`, `blocked` (with why), `human_task` or `waiting`.
 
 ## Summary
 
-Set `run_status` in `run.json` to `complete`, or `incomplete` with a `reason`, then call `write_summary` (or run `node "<this skill's directory>/summary.mjs" "$OUT"` where the tool is not there). It refuses a combination of answer, outcome, review and CI state the flow above does not produce, and says which; fix the record it names. Another agent reads `summary.json`. Never write it by hand.
+Set `run_status` in `run.json` to `complete`, or `incomplete` with a `reason`, then call `write_summary`. It writes `summary.json` from what the tools recorded, for another agent to read.
 
 **Interactive**: end with `show_artifact` on `$OUT/THREATS.md`, and a reply of a few lines: the counts, each pull request with its area's title and whether it is ready or a draft and why, and what is left for the person.
 

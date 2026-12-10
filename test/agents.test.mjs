@@ -37,7 +37,7 @@ test("the lead leaves keeping the person informed to the Recipes library", () =>
 test("the lead lists every tool the Recipe registers, and no subagent lists one", () => {
   const source = fs.readFileSync(path.join(AGENTS, "..", "extensions", "post-quantum.mjs"), "utf8");
   const registered = [...source.matchAll(/^\s*tool\("([a-z_]+)"/gm)].map((m) => m[1]);
-  assert.equal(registered.length, 7);
+  assert.equal(registered.length, 8);
   const lead = tools("agent.yaml");
   for (const name of registered) assert.ok(lead.includes(name), `agent.yaml does not list ${name}`);
   for (const file of fs.readdirSync(AGENTS).filter((f) => f.endsWith(".yaml") && f !== "agent.yaml")) {

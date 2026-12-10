@@ -100,7 +100,7 @@ export default function postQuantum(pi) {
   const tools = () => {
     const out = outDir(cwd);
     if (!out) throw new Error("No output folder with a run.json yet: pq-connect sets it up.");
-    return createTools({ out, run, approved: () => decide.approved });
+    return createTools({ out, run, approved: () => decide.approved, answers: () => decide.decisions });
   };
   const tool = (name, label, description, parameters, call) =>
     pi.registerTool({ name, label, description, parameters, execute: async (_id, params) => text(await call(tools(), params)) });
@@ -119,9 +119,13 @@ export default function postQuantum(pi) {
     "Write the brief for a review of the area's pull request: the card, its findings, the diff, the check logs, the scanner before and after, and the rules. Pass `since`, the commit the first review read, for the second. Returns the prompt for the agent tool's review action.",
     Type.Object({ area: Area, since: Type.Optional(Type.String()) }), (t, p) => t.writeBrief(p.area, { since: p.since }));
   tool("record_review", "Record a review",
-    "Record the person's answer on a review by a different model (independent_review), a review's JSON reply unchanged, or a review that ended without a verdict (interrupted, with why).",
+    "Record the person's answer on a review by a different model (independent_review), a review's reply as the reviewer gave it, or a review that ended without a verdict (interrupted, with why).",
     Type.Object({ area: Area, independent_review: Type.Optional(Type.Boolean()), reply: Type.Optional(Type.String({ description: "The reviewer's JSON reply, unchanged." })), interrupted: Type.Optional(Type.String()) }),
     (t, p) => t.recordReview(p.area, p));
+  tool("record_area", "Record an area's outcome",
+    "Record an approved area's outcome when it is not a pull request: not_needed (the requirement already holds; the evidence is in remediation/), blocked (with why), human_task (its steps are in remediation/) or waiting (what it waits for).",
+    Type.Object({ area: Area, outcome: Type.String({ description: "not_needed, blocked, human_task or waiting" }), reason: Type.Optional(Type.String()) }),
+    (t, p) => t.recordArea(p.area, { outcome: p.outcome, reason: p.reason }));
   tool("mark_ready", "Mark an area ready",
     "Mark the area's draft ready when its head is the commit last pushed, its checks pass, and its last review passed or the person declined one; otherwise list what is unmet and record why it stays a draft.",
     Type.Object({ area: Area }), (t, p) => t.markReady(p.area));
