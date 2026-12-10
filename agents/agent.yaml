@@ -17,6 +17,13 @@ tools:
   - introspection_open
   - review_artifacts
   - show_artifact
+  - prepare_area
+  - publish_area
+  - wait_ci
+  - write_brief
+  - record_review
+  - mark_ready
+  - write_summary
 skills:
   - pq-connect
   - pq-scan

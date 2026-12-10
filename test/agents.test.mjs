@@ -33,3 +33,14 @@ test("the lead leaves keeping the person informed to the Recipes library", () =>
   const lead = fs.readFileSync(path.join(AGENTS, "agent.yaml"), "utf8");
   assert.doesNotMatch(lead, /Keep the person informed/);
 });
+
+test("the lead lists every tool the Recipe registers, and no subagent lists one", () => {
+  const source = fs.readFileSync(path.join(AGENTS, "..", "extensions", "post-quantum.mjs"), "utf8");
+  const registered = [...source.matchAll(/^\s*tool\("([a-z_]+)"/gm)].map((m) => m[1]);
+  assert.equal(registered.length, 7);
+  const lead = tools("agent.yaml");
+  for (const name of registered) assert.ok(lead.includes(name), `agent.yaml does not list ${name}`);
+  for (const file of fs.readdirSync(AGENTS).filter((f) => f.endsWith(".yaml") && f !== "agent.yaml")) {
+    for (const name of registered) assert.ok(!tools(file).includes(name), `${file} lists ${name}`);
+  }
+});

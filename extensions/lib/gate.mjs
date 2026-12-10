@@ -278,7 +278,20 @@ function isPq(name) {
   return /^pq\//.test(name ?? "");
 }
 
-export function createGate({ lead } = {}) {
+// A path the write and edit tools take, resolved against the session's
+// directory.
+function resolvePath(file, cwd) {
+  const raw = String(file ?? "").replace(/^@/, "");
+  const home = process.env.HOME ?? "";
+  const expanded = raw === "~" ? home : raw.startsWith("~/") ? `${home}${raw.slice(1)}` : raw;
+  return normalize(join(cwd, expanded)) ?? expanded;
+}
+
+const inside = (dir, file) => file === dir || file.startsWith(`${dir.replace(/\/+$/, "")}/`);
+
+// `place()` names the person's checkout and the output folder once run.json
+// records them, and null before.
+export function createGate({ lead, place = () => null } = {}) {
   const approved = new Set();
 
   function notApproved(area) {
@@ -430,7 +443,16 @@ export function createGate({ lead } = {}) {
       if (!area) return "Name the branch: gh pr ready pq/<area id>, with nothing else, so its approval can be checked.";
       return notApproved(area);
     }
-    if (group === "pr") return `gh pr ${action} is refused: this Recipe opens pull requests (gh pr create --head pq/<area id>, --draft or not) and marks its drafts ready (gh pr ready pq/<area id>), and changes nothing else.`;
+    if (group === "pr" && action === "edit") {
+      // Rewrites the title or body of a pull request this run opened, named by
+      // its branch, as publish_area does.
+      const args = rest.slice(i + 1);
+      const area = args.length > 0 ? areaOfBranch(args[0]) : null;
+      if (!area) return "Name the branch: gh pr edit pq/<area id> --title … --body-file …, so its approval can be checked.";
+      if (args.slice(1).some((w) => /^--(add|remove)-|^--base$|^-B$/.test(w))) return "gh pr edit changes only the title and the body here.";
+      return notApproved(area);
+    }
+    if (group === "pr") return `gh pr ${action} is refused: this Recipe opens pull requests (gh pr create --head pq/<area id>, --draft or not), rewrites their title and body (gh pr edit pq/<area id>) and marks its drafts ready (gh pr ready pq/<area id>), and changes nothing else.`;
     return `gh ${[group, action].filter(Boolean).join(" ")} is refused: this Recipe opens pull requests and marks its drafts ready, and writes nothing else to the Git host.`;
   }
 
@@ -485,6 +507,16 @@ export function createGate({ lead } = {}) {
       // lead; this holds it should one be given either.
       if (!lead && (toolName === "write" || toolName === "edit")) {
         return "A subagent changes no file, its own worktree included. Put what you found, with path:line and the fix you suggest, in your reply to the lead.";
+      }
+      if (toolName === "write" || toolName === "edit") {
+        const where = place();
+        if (!where?.checkout) return null;
+        const file = resolvePath(input?.path, cwd);
+        const checkout = resolvePath(where.checkout, "/");
+        const out = where.out ? resolvePath(where.out, "/") : null;
+        if (inside(checkout, file) && !(out && inside(out, file)) && !file.endsWith("/.git/info/exclude")) {
+          return `${input?.path} is in the person's checkout, which stays as it is. Change files in the area's worktree under the output folder's worktrees/ directory, which prepare_area makes.`;
+        }
       }
       return null;
     },

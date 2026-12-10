@@ -4,10 +4,11 @@
 // stops. Only the lines above DEFAULT_MAX_CONTINUATIONS differ between the
 // Recipes that use this file.
 
-// Done: summary.mjs wrote summary.json. Every run ends with it, including one
-// that stops early, so another agent always has a result to read.
+// Done: write_summary, or summary.mjs run directly, wrote summary.json. Every
+// run ends with it, including one that stops early, so another agent always
+// has a result to read.
 function isDoneCall(toolName, args) {
-  return toolName === "bash" && /summary\.mjs/.test(String(args?.command ?? ""));
+  return toolName === "write_summary" || (toolName === "bash" && /summary\.mjs/.test(String(args?.command ?? "")));
 }
 const DONE = "summary.json written by pq-fix's summary step";
 const FINISH =

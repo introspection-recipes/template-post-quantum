@@ -178,9 +178,9 @@ test("a draft is marked ready only by its approved pq branch", () => {
 test("gh reads, and writes nothing but an approved pull request", () => {
   const gate = lead([card("a1")]);
   assert.match(bash(gate, "gh pr merge 12 --squash"), /Nothing is merged/);
+  assert.match(bash(gate, "gh pr edit 12 --title x"), /Name the branch/);
   for (const command of [
     "gh pr close 12",
-    "gh pr edit 12 --title x",
     "gh pr comment 12 --body x",
     "gh pr review 12 --approve",
     "gh pr -R o/r close 12",
@@ -489,4 +489,33 @@ test("a cd inside text never moves the directory of what follows", () => {
   ]) {
     assert.match(bash(gate, command), /never in the person's checkout/, command);
   }
+});
+
+test("the lead's write and edit stay out of the person's checkout, but not the output folder or its worktrees", () => {
+  const where = { checkout: CHECKOUT, out: HOME_OUT };
+  const gate = createGate({ lead: true, place: () => where });
+  const write = (p, cwd = CHECKOUT) => gate.check("write", { path: p }, cwd);
+  assert.match(write("src/auth/tokens.ts"), /person's checkout, which stays as it is/);
+  assert.match(gate.check("edit", { path: `${CHECKOUT}/package.json` }, "/"), /person's checkout/);
+  assert.match(write("../app/src/x.ts", `${CHECKOUT}/src`), /person's checkout/);
+  assert.equal(write(`${HOME_OUT}/worktrees/a1/src/auth/tokens.ts`), null);
+  assert.equal(write(".pq/findings.json"), null);
+  assert.equal(write("src/x.ts", `${HOME_OUT}/worktrees/a1`), null);
+  assert.equal(write(`${CHECKOUT}/.git/info/exclude`), null);
+  assert.equal(write("/tmp/notes.md"), null);
+  // Before run.json names the checkout there is nothing to protect.
+  assert.equal(createGate({ lead: true }).check("write", { path: `${CHECKOUT}/src/x.ts` }, CHECKOUT), null);
+  // On the platform the output folder sits outside the checkout.
+  const platform = createGate({ lead: true, place: () => ({ checkout: "/workspace/repos/app", out: "/workspace/outputs/pq" }) });
+  assert.match(platform.check("edit", { path: "/workspace/repos/app/x.ts" }, "/workspace"), /person's checkout/);
+  assert.equal(platform.check("edit", { path: "/workspace/outputs/pq/worktrees/a1/x.ts" }, "/workspace"), null);
+});
+
+test("gh pr edit rewrites only the title and body of an approved area's pull request, named by its branch", () => {
+  const gate = lead([card("a1")]);
+  assert.equal(bash(gate, "gh pr edit pq/a1 --title x --body-file b.md"), null);
+  assert.match(bash(gate, "gh pr edit pq/a2 --body-file b.md"), /A2 has no recorded approval/);
+  assert.match(bash(gate, "gh pr edit 12 --body-file b.md"), /Name the branch/);
+  assert.match(bash(gate, "gh pr edit pq/a1 --add-reviewer someone"), /only the title and the body/);
+  assert.match(bash(gate, "gh pr edit pq/a1 --base other"), /only the title and the body/);
 });
