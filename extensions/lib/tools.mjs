@@ -103,7 +103,7 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
 
   async function checksOf(branch, cwd) {
     try {
-      return JSON.parse((await gh(["pr", "checks", branch, "--json", "name,bucket"], cwd)) || "[]");
+      return JSON.parse((await gh(["pr", "checks", branch, "--json", "name,bucket,workflow"], cwd)) || "[]");
     } catch (error) {
       // gh exits non-zero while checks fail or run, and prints them all the same.
       const stdout = String(error.stdout ?? "").trim();
@@ -115,9 +115,11 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
 
   const prHeadOf = async (branch, cwd) => (await gh(["pr", "view", branch, "--json", "headRefOid", "--jq", ".headRefOid"], cwd)).trim();
 
-  const ciOf = (checks) => {
+  // A check fails CI only when its workflow is not already failing on the
+  // default branch, as publish_area recorded.
+  const ciOf = (checks, preexisting = []) => {
     if (checks.some((c) => c.bucket === "pending")) return "pending";
-    if (checks.some((c) => !PASSING.has(c.bucket))) return "fail";
+    if (checks.some((c) => !PASSING.has(c.bucket) && !preexisting.includes(c.workflow))) return "fail";
     return "pass";
   };
 
@@ -194,6 +196,7 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
       if (prHead !== pushed) throw new Error(`The pull request's head is ${prHead}, not the commit last pushed (${pushed}).`);
       const deadline = start + Math.min(minutes, 60) * 60_000;
       let checks = await checksOf(branch, dir);
+      const preexisting = decisions()[id]?.preexisting_failures ?? [];
       while (now() < deadline && (checks.length === 0 ? now() - start < 180_000 : ciOf(checks) === "pending")) {
         await sleep(interval);
         checks = await checksOf(branch, dir);
@@ -208,7 +211,7 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
         record(id, { ci: "none", ci_evidence: evidence, ci_commit: pushed });
         return { ci: "none", checks: [], evidence };
       }
-      const ci = ciOf(checks);
+      const ci = ciOf(checks, preexisting);
       record(id, { ci, ci_commit: pushed });
       return { ci, checks };
     },
@@ -294,7 +297,7 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
       const prHead = await prHeadOf(branch, dir);
       if (prHead !== d.pushed) throw new Error(`The pull request's head is ${prHead}, not the commit last pushed (${d.pushed}).`);
       const checks = await checksOf(branch, dir);
-      const ci = checks.length ? ciOf(checks) : d.ci === "none" && d.ci_commit === d.pushed ? "none" : "pending";
+      const ci = checks.length ? ciOf(checks, d.preexisting_failures ?? []) : d.ci === "none" && d.ci_commit === d.pushed ? "none" : "pending";
       const last = lastReview(key, id);
       const verifier = review === false ? "skipped" : d.verifier === "interrupted" ? "interrupted" : last.reply ? (last.reply.problems.some((p) => p.severity === "blocking") ? "fail" : "pass") : null;
       const unmet = [];

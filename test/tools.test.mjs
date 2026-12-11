@@ -299,3 +299,14 @@ test("prepare_area checks out a pq branch an earlier run left, and publish_area 
   assert.equal(s.decisions().A1.preexisting_failures.length, 0);
   assert.match(fs.readFileSync(path.join(s.out, "bodies", "a1.md"), "utf8"), /Not read: the Git host did not list/);
 });
+
+test("a check whose workflow already fails on the default branch does not hold the draft back", async () => {
+  const s = setup({ runs: [{ workflowName: "docs-links", conclusion: "failure", headSha: "n" }] });
+  await published(s);
+  s.state.checks = [{ name: "links", bucket: "fail", workflow: "docs-links" }, { name: "test", bucket: "pass", workflow: "ci" }];
+  assert.equal((await s.tools.waitCi("A1")).ci, "pass");
+  s.tools.recordReview("A1", { independent_review: false });
+  assert.equal((await s.tools.markReady("A1")).ready, true);
+  s.state.checks = [{ name: "test", bucket: "fail", workflow: "ci" }];
+  assert.equal((await s.tools.waitCi("A1")).ci, "fail");
+});

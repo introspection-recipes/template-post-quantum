@@ -17,10 +17,10 @@ flowchart TD
     review -- "approved: a person's task, or a wait" --> steps(["The steps or the review date are written.<br/>Nothing is changed"])
     review -- "approved: a code change" --> fix
     fix["FIX<br/>The lead tests the unchanged code, then<br/>changes it in its own worktree and runs the checks"]
-    fix --> gate{"GATE<br/>Is this area approved?"}
+    fix --> gate{"PUBLISH<br/>publish_area: is this area approved?"}
     gate -- no --> refused(["Refused"])
     gate -- yes --> draft(["Draft pull request opened on pq/area"])
-    draft --> ci["CI<br/>The lead confirms the draft and waits for its checks,<br/>at most 60 minutes and two fixes for a failure the change caused"]
+    draft --> ci["CI<br/>wait_ci waits for its checks, at most 60 minutes;<br/>the lead fixes a failure the change caused, at most twice"]
     ci -- "still failing, or running<br/>after 60 minutes" --> held(["Left a draft, checks_failed or checks_pending,<br/>with a link to its checks"])
     ci -- "green" --> choice{{"Asked at the first green CI, and the answer holds:<br/>would you like a different model<br/>to review it before it's marked ready?"}}
     choice -- "No, I have my own review process" --> marked(["Marked ready for review.<br/>A person merges"])
@@ -38,19 +38,19 @@ Each card is an outcome the person approves, not a mechanism: what will hold aft
 
 Each approved change follows the Recipes library's shared pull-request flow, the `review` skill's "From pull request to ready". The lead's tools in `extensions/lib/tools.mjs` do its Git and Git-host steps (`prepare_area`, `publish_area`, `wait_ci`, `write_brief`, `record_review`, `record_area`, `mark_ready`, `write_summary`), so the lead spends its attention on the cryptography rather than on how a Recipe wants git and gh run.
 
-- **A draft first.** Each pull request opens as a draft on `pq/<area>`, and the lead confirms it exists at the commit it pushed.
-- **CI before anything else.** The lead waits for the draft's checks, 15 minutes at a time and at most 60 minutes in all, and fixes a failure the change caused with a new commit, at most two. A failure is recorded as pre-existing, and not fixed, only when the same check fails the same way on the base branch. A pull request that shows no checks yet is not taken to have none: the lead polls `gh pr checks` every 20 seconds for at most 3 minutes, and records `none` only when no check registers and no workflow runs on pull requests. When CI is still failing or running at the end, the pull request stays a draft, `checks_failed` or `checks_pending`, nothing is asked and no review starts, and the lead gives the link to its checks.
+- **A draft first.** `publish_area` commits, pushes `pq/<area>` and opens it as a draft, and records the commit it pushed; later calls update the same pull request's title and body.
+- **CI before anything else.** `wait_ci` waits for the draft's checks on that commit, 15 minutes a call and at most 60 minutes in all, and the lead fixes a failure the change caused with a new commit, at most two. A check counts as pre-existing, and is not fixed, only when its workflow already fails on the default branch's latest commit, which `publish_area` reads. A pull request that shows no checks yet is not taken to have none: `wait_ci` looks every 20 seconds for up to 3 minutes, and records `none` only when no check registers and no workflow runs for the branch. When CI is still failing or running at the end, the pull request stays a draft, `checks_failed` or `checks_pending`, nothing is asked and no review starts, and the lead gives the link to its checks.
 - **Then one question.** Once a pull request's CI is green, the lead asks once whether a different model should review it before it is marked ready, and the answer holds for the rest of the run. **No, I have my own review process** marks it ready (`verifier` `skipped`), for teams whose existing reviewers, including any AI review agents, take it from there. **Yes, review first**, or no answer, starts a review.
 - **The review.** The reviewer is the Recipes library's built-in one, started with the agent tool's `review` action, on GPT-6.2 Astra by default: a different model family from the lead on purpose, so its review does not share the author's blind spots. It reads the brief and the changed files, runs no commands and changes nothing, so the brief `write_brief` writes carries what it weighs: the card, the diff, the checks the lead ran on the change and on the unchanged repository, the scanner's comparison, and the rules the change follows. It replies with each problem as `blocking` (wrong or broken behaviour, a false claim, a security issue, a check the change makes fail, or a piece the card promised that is missing) or `minor`; a review fails only on a blocking one. The lead checks each blocking problem against the code, fixes the confirmed ones with new commits, and has it reviewed once more, scoped to the diff since: at most two reviews, never a third. Minor problems are listed for the person. `record_review` keeps each reply unchanged in `verification/`. A review that ends without a verdict is recorded `interrupted` and ends the review: nothing more is fixed or reviewed, and the draft stays with `review_failed`.
-- **Ready only when green.** After the last review the lead checks CI again on the final commit. A draft is marked ready only when the review passed and every required check passed, was skipped, or fails the same way on the base branch; otherwise it stays a draft, with `checks_failed`, `checks_pending` or `review_failed`.
+- **Ready only when green.** `mark_ready` checks CI on the final commit and marks the draft ready only when the last review passed, or the person declined one, and every check passed, was skipped, or is pre-existing; otherwise it stays a draft, with `checks_failed`, `checks_pending` or `review_failed`.
 
-`decisions.json` and `summary.json` record each pull request's outcome, the review (`pass`, `fail`, `interrupted`, `skipped`, or none when CI was never green) and its CI state on its final commit (`pass`, `fail`, `pending` or `none`).
+The tools record in `decisions.json` each area's decision, from the person's answers, and each pull request's outcome; `summary.json` reports them: the review (`pass`, `fail`, `interrupted`, `skipped`, or none when CI was never green) and its CI state on its final commit (`pass`, `fail`, `pending` or `none`).
 
 ## Who can do what
 
 | Agent | Model | Reads the code | Changes a checkout | Writes to the Git host |
 | --- | --- | --- | --- | --- |
-| Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Pull requests, as drafts or ready, for approved areas only, and marking its own drafts ready |
+| Lead | Claude Opus 5.5 | Yes | In its own worktree, under the output folder's `worktrees/` | Through its tools only: pull requests, as drafts or ready, for approved areas, and marking its own drafts ready |
 | Reader | Claude Sonnet 5.5 | Yes | No: it has no shell and no write tool | No |
 | Reviewer | GPT-6.2 Astra by default: the Recipes library's built-in reviewer, a different model family on purpose | Yes, what the brief names | No: it runs no commands and has no write tool | No: it replies to the lead |
 
@@ -205,7 +205,7 @@ A passing `check` is not proof that the agent behaves: run the Recipe on a git c
 
 ## Credits
 
-The shape of the scan, one lead with six helpers on fixed areas, one finding per distinct fact, three bands kept small, "test the unchanged code before changing it", and a `SKILL.md` that routes to topic files for the detail, follows the method Factory published and measured in [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) (MIT). The text and code here are written for this Recipe. The clone and pull-request mechanics come from [`slack-coding-agent`](https://github.com/introspection-recipes/slack-coding-agent).
+The shape of the scan, one lead with six helpers on fixed areas, one finding per distinct fact, three bands kept small, "test the unchanged code before changing it", and a `SKILL.md` that routes to topic files for the detail, follows the method Factory published and measured in [Factory-AI/migrate-post-quantum](https://github.com/Factory-AI/migrate-post-quantum) (MIT). The text and code here are written for this Recipe. The clone mechanics come from [`slack-coding-agent`](https://github.com/introspection-recipes/slack-coding-agent).
 
 ## License
 
