@@ -103,7 +103,7 @@ export default function postQuantum(pi) {
     return createTools({ out, run, approved: () => decide.approved, answers: () => decide.decisions });
   };
   const tool = (name, label, description, parameters, call) =>
-    pi.registerTool({ name, label, description, parameters, execute: async (_id, params) => text(await call(tools(), params)) });
+    pi.registerTool({ name, label, description, parameters, execute: async (_id, params, _signal, _update, ctx) => text(await call(tools(), params, ctx)) });
 
   tool("prepare_area", "Prepare an area",
     "Make the worktrees for an approved area: the unchanged code at the recorded commit, detached, and the area's pq/ branch from it. Returns their paths; calling it again returns the same ones.",
@@ -115,13 +115,19 @@ export default function postQuantum(pi) {
   tool("wait_ci", "Wait for CI",
     "Wait for the draft's checks on the commit last pushed, up to `minutes` (15 by default, 60 at most), and record their state: pass, fail, pending or none. Call it again to keep waiting.",
     Type.Object({ area: Area, minutes: Type.Optional(Type.Number()) }), (t, p) => t.waitCi(p.area, { minutes: p.minutes }));
-  tool("write_brief", "Write a review brief",
-    "Write the brief for a review of the area's pull request: the card, its findings, the diff, the check logs, the scanner before and after, and the rules. Pass `since`, the commit the first review read, for the second. Returns the prompt for the agent tool's review action.",
-    Type.Object({ area: Area, since: Type.Optional(Type.String()) }), (t, p) => t.writeBrief(p.area, { since: p.since }));
+  tool("review_area", "Review an area",
+    "Have the area's pull request reviewed: writes the brief (the card, its findings, the diff, the check logs, the scanner before and after, the rules), starts the review on a model of another family where one is available and on your own model otherwise, and records the reply. Pass `since`, the commit the first review read, for the second review.",
+    Type.Object({ area: Area, since: Type.Optional(Type.String()) }),
+    (t, p, ctx) => t.reviewArea(p.area, { since: p.since }, {
+      runTool: (name, args) => ctx.executeTool(name, args),
+      // The library's default reviewer first, a model of another family; then
+      // the lead's own model, which this session can always serve.
+      models: [null, ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null],
+    }));
   tool("record_review", "Record a review",
-    "Record the person's answer on a review by a different model (independent_review), a review's reply as the reviewer gave it, or a review that ended without a verdict (interrupted, with why).",
-    Type.Object({ area: Area, independent_review: Type.Optional(Type.Boolean()), reply: Type.Optional(Type.String({ description: "The reviewer's JSON reply, unchanged." })), interrupted: Type.Optional(Type.String()) }),
-    (t, p) => t.recordReview(p.area, p));
+    "Record the person's answer on whether a different model reviews the pull requests (independent_review). review_area records each review itself.",
+    Type.Object({ area: Area, independent_review: Type.Boolean() }),
+    (t, p) => t.recordReview(p.area, { independent_review: p.independent_review }));
   tool("record_area", "Record an area's outcome",
     "Record an approved area's outcome when it is not a pull request: not_needed (the requirement already holds; the evidence is in remediation/), blocked (with why), human_task (its steps are in remediation/) or waiting (what it waits for).",
     Type.Object({ area: Area, outcome: Type.String({ description: "not_needed, blocked, human_task or waiting" }), reason: Type.Optional(Type.String()) }),
@@ -130,8 +136,9 @@ export default function postQuantum(pi) {
     "Mark the area's draft ready when its head is the commit last pushed, its checks pass, and its last review passed or the person declined one; otherwise list what is unmet and record why it stays a draft.",
     Type.Object({ area: Area }), (t, p) => t.markReady(p.area));
   tool("write_summary", "Write the summary",
-    "Write summary.json from the run's files. Call it last, on every exit, after setting run_status in run.json.",
-    Type.Object({}), (t) => t.writeSummary());
+    "Record how the run ended and write summary.json from what the tools recorded. Call it last, on every exit: complete, or incomplete with the reason (not_now, awaiting_grant, or the blocker and where its evidence is).",
+    Type.Object({ status: Type.Union([Type.Literal("complete"), Type.Literal("incomplete")]), reason: Type.Optional(Type.String()) }),
+    (t, p) => t.writeSummary({ status: p.status, reason: p.reason }));
 }
 
 // Every review answer in the session so far, oldest first, or null when the

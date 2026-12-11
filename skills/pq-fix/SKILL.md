@@ -10,7 +10,7 @@ The tools do the Git and Git-host work, so spend your attention on the change:
 - `prepare_area` makes the area's worktrees, the unchanged code and the `pq/<area id>` branch;
 - `publish_area` commits, pushes, and opens or updates the draft, writing its body from the fields you pass;
 - `wait_ci` waits for the draft's checks and records their state;
-- `write_brief` writes the review brief, and `record_review` records the person's answer and each review's reply;
+- `review_area` has the pull request reviewed and records the reply, and `record_review` records the person's answer on whether to review;
 - `mark_ready` marks the draft ready when its conditions hold, and otherwise says what is unmet;
 - `record_area` records an outcome that is not a pull request;
 - `write_summary` writes `summary.json`.
@@ -35,7 +35,7 @@ An approved `human_task` area gets its steps written into `$OUT/remediation/<are
 6. **Publish** with `publish_area`, passing the commit message in the repository's convention and the fields. The body says what changed, the switch and its default, the order to deploy and flip it, the checks that ran, how to roll back by configuration, what a person must still do, and when and how the classical path is removed. It never holds the findings, the threats, other areas, or weaknesses the change does not touch: a pull request describes its change, not the audit. Call it again after each later commit; it updates the body too.
 7. **Wait for CI** with `wait_ci`, calling it again while it returns `pending`, up to 60 minutes in all. Fix a failure the change caused with a new commit, at most two, publishing each, never force-pushing. A check that fails the same way on the default branch is pre-existing: `publish_area` lists those it finds.
 8. **Ask once, when the first pull request's CI is green,** with `ask_user_question`, naming it: "#N is a draft and its CI is green. Would you like a different model to review it before it's marked ready?", with "Yes, review first" and "No, I have my own review process". Record the answer with `record_review` (`independent_review`); it holds for the rest of the run. With no answer, or no one to ask, take Yes.
-9. **Review**, on Yes. Call `write_brief`, then start the agent tool's `review` action with `{"action": "review", "prompt": "<the prompt write_brief returned>", "wait": true}`, leaving `model` out: the default is another family from yours. A deployment whose model endpoint does not serve it names one that it does, as `"model": "<provider>/<model_id>"`. Pass the reply to `record_review` unchanged. Check each blocking problem against the code, fix the confirmed ones with new commits, publish, wait for CI, and have the commits since reviewed once more: `write_brief` with `since` set to the commit the first review read. At most two reviews. List minor problems, and why each problem you found does not hold, in `$OUT/verification/<area-id>.md`. A review that ends without a verdict is recorded with `record_review` as `interrupted`, with why; that ends the review and its repair for the area: push nothing more and leave the draft.
+9. **Review**, on Yes, with `review_area`. It runs the review on a model of another family where one is available, and on your own model otherwise, and records the reply in `$OUT/verification/`. Check each blocking problem against the code, fix the confirmed ones with new commits, publish, wait for CI, and call `review_area` once more with `since` set to the commit the first review read. At most two reviews. List minor problems, and why each problem you found does not hold, in `$OUT/verification/<area-id>.md`. A review that ends without a verdict is recorded `interrupted`; that ends the review and its repair for the area: push nothing more and leave the draft.
 10. **Mark ready** with `mark_ready`. Where it lists what is unmet, the pull request stays a draft and the tool records why; tell the person in one line, with the link.
 
 Never merge, enable auto-merge, mark ready a pull request this run did not open, or push to the default branch.
@@ -44,7 +44,7 @@ The tools record each pull request's outcome. Record an area's other outcomes wi
 
 ## Summary
 
-Set `run_status` in `run.json` to `complete`, or `incomplete` with a `reason`, then call `write_summary`. It writes `summary.json` from what the tools recorded, for another agent to read.
+Call `write_summary` with `complete`, or `incomplete` and the reason. It records how the run ended and writes `summary.json` from what the tools recorded, for another agent to read.
 
 **Interactive**: end with `show_artifact` on `$OUT/THREATS.md`, and a reply of a few lines: the counts, each pull request with its area's title and whether it is ready or a draft and why, and what is left for the person.
 

@@ -12,9 +12,9 @@ function isDoneCall(toolName, args) {
 }
 const DONE = "summary.json written by pq-fix's summary step";
 const FINISH =
-  "When the check is finished, or stops early (not now, a repository not yet granted, a blocker), set run_status in run.json and run pq-fix's summary step.";
+  "When the check is finished, or stops early (not now, a repository not yet granted, a blocker), call write_summary with how it ended.";
 const WRAP_UP =
-  "Set run_status in run.json to incomplete with the reason, run pq-fix's summary step now, and tell the person what is done and what is left.";
+  "Call write_summary now with incomplete and the reason, and tell the person what is done and what is left.";
 
 const DEFAULT_MAX_CONTINUATIONS = 12;
 

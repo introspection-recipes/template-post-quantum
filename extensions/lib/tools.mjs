@@ -243,6 +243,32 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
       return { brief: file, commit: sha, prompt: `Review the pull request the brief at ${file} describes. Read the brief first, in full.` };
     },
 
+    // Reviews the area's pull request: writes the brief, starts the agent
+    // tool's review on the first model that can run it, and records the reply.
+    // `models` is the order to try, `null` for the library's default reviewer,
+    // a model of another family; a model with no credential, or one the
+    // session cannot serve, gives way to the next, so the review still runs on
+    // the lead's own model where no other is available. `runTool(name, args)`
+    // runs another tool and resolves to its outcome.
+    async reviewArea(area, { since } = {}, { runTool, models = [null] }) {
+      need(area);
+      const { brief, prompt } = await this.writeBrief(area, { since });
+      const tried = [];
+      for (const model of [...new Set(models)]) {
+        const outcome = await runTool("agent", { action: "review", prompt, wait: true, ...(model ? { model } : {}) });
+        const text = (outcome?.result?.content ?? []).filter((p) => p?.type === "text").map((p) => p.text).join("\n");
+        const failed = outcome?.isError || /\[failed\b/.test(text.split("\n")[0] ?? "");
+        if (failed && UNAVAILABLE.test(text)) {
+          tried.push(`${model ?? "the default reviewer"}: ${text.split("\n")[0].slice(0, 200)}`);
+          continue;
+        }
+        const reply = failed ? undefined : jsonIn(text);
+        const recorded = this.recordReview(area, reply ? { reply } : { interrupted: failed ? text.split("\n")[0].slice(0, 300) : "the reviewer's reply held no JSON" });
+        return { ...recorded, model: model ?? "default", brief, ...(tried.length ? { unavailable: tried } : {}) };
+      }
+      return { ...this.recordReview(area, { interrupted: `no reviewer model could run: ${tried.join("; ")}` }), brief, unavailable: tried };
+    },
+
     // Records the person's answer on a review by a different model, or a
     // review's reply, unchanged, or a review that ended without a verdict.
     recordReview(area, { independent_review, reply, interrupted }) {
@@ -319,8 +345,10 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
       return { ready: true, unmet: [] };
     },
 
-    // Writes summary.json, with each area's decision from the person's answers.
-    writeSummary() {
+    // Records how the run ended in run.json, and writes summary.json, with
+    // each area's decision from the person's answers.
+    writeSummary({ status = "complete", reason } = {}) {
+      writeJson(path.join(out, "run.json"), { ...runFile(), run_status: status, ...(reason ? { reason } : {}) });
       const all = decisions();
       for (const a of readJson(path.join(out, "areas.json"), [])) {
         const answer = answers().get(a.id.toLowerCase());
@@ -332,6 +360,22 @@ export function createTools({ out, run, approved, answers = () => new Map(), sle
       return summary;
     },
   };
+}
+
+// A reviewer run that failed for its model, not for the review.
+const UNAVAILABLE = /No credential for model provider|model is not available|Unknown model|not found for provider|No API key/i;
+
+// The JSON object in a reply: the reviewer answers with JSON only, after the
+// run's status line.
+function jsonIn(text) {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
 }
 
 // What the scanner sees at each place the area's findings cite, before and

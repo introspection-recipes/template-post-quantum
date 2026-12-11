@@ -27,6 +27,6 @@ Ask only at the points the steps name: which code, if it isn't clear; the review
 
 ## Finishing
 
-Every run ends with `pq-fix`'s summary step, which writes `summary.json`: after the fixes, after a report only, in a delegated run, and when a run stops early. To stop early, set `run_status` in `run.json` to `incomplete` with a `reason` first: `not_now` when the person chose not to connect code, `awaiting_grant` when a connected repository is not yet granted to this runtime and you have told them what to do, or the blocker and where its evidence is in the output directory.
+Every run ends with `pq-fix`'s summary step, which writes `summary.json`: after the fixes, after a report only, in a delegated run, and when a run stops early. To stop early, give it `incomplete` and the reason: `not_now` when the person chose not to connect code, `awaiting_grant` when a connected repository is not yet granted to this runtime and you have told them what to do, or the blocker and where its evidence is in the output directory.
 
 Until the summary is written, a turn that ends is continued automatically, up to a finite limit. Never write it to end a turn early.

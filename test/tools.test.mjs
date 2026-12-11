@@ -310,3 +310,65 @@ test("a check whose workflow already fails on the default branch does not hold t
   s.state.checks = [{ name: "test", bucket: "fail", workflow: "ci" }];
   assert.equal((await s.tools.waitCi("A1")).ci, "fail");
 });
+
+// A stand-in for the agent tool's review action: each model answers as given.
+function reviewer(answers) {
+  const asked = [];
+  const runTool = async (name, args) => {
+    asked.push(args.model ?? "default");
+    const answer = answers[args.model ?? "default"];
+    return { isError: false, result: { content: [{ type: "text", text: answer }] } };
+  };
+  return { asked, runTool };
+}
+
+test("review_area runs the review on the preferred model, and on the lead's own when the preferred one has no credential", async () => {
+  const s = setup();
+  const worktree = await published(s);
+  const head = s.git(["rev-parse", "HEAD"], worktree).trim();
+  const ok = `run agent-run-2 (reviewer: reviewer) [completed · 00:41]\n${JSON.stringify(passing({ commit: head }))}`;
+  const r = reviewer({
+    default: 'run agent-run-1 (reviewer: reviewer) [failed · 00:00] Agent failed: No credential for model provider "openai": set OPENAI_API_KEY, or pass a CredentialStore via credentials',
+    "anthropic/claude-opus-5-5": ok,
+  });
+  const result = await s.tools.reviewArea("A1", {}, { runTool: r.runTool, models: [null, "anthropic/claude-opus-5-5"] });
+  assert.deepEqual(r.asked, ["default", "anthropic/claude-opus-5-5"]);
+  assert.equal(result.verifier, "pass");
+  assert.equal(result.model, "anthropic/claude-opus-5-5");
+  assert.match(result.unavailable[0], /No credential/);
+  assert.ok(fs.existsSync(path.join(s.out, "briefs", "review-a1.md")));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.out, "verification", "A1.json"), "utf8")).commit, head);
+});
+
+test("review_area uses the preferred model when it runs, and records a reviewer that fails for another reason as interrupted", async () => {
+  const s = setup();
+  await published(s);
+  const r = reviewer({ default: `run agent-run-1 (reviewer: reviewer) [completed · 00:30]\n${JSON.stringify(passing({ verdict: "fail", problems: [{ place: "a:1", severity: "blocking", fix: "f" }] }))}` });
+  const first = await s.tools.reviewArea("A1", {}, { runTool: r.runTool, models: [null, "anthropic/claude-opus-5-5"] });
+  assert.deepEqual([r.asked, first.verifier], [["default"], "fail"]);
+
+  const s2 = setup();
+  await published(s2);
+  const r2 = reviewer({ default: "run agent-run-1 (reviewer: reviewer) [failed · 03:00] Agent failed: the provider returned 529 overloaded" });
+  assert.equal((await s2.tools.reviewArea("A1", {}, { runTool: r2.runTool, models: [null, "x/y"] })).verifier, "interrupted");
+  assert.deepEqual(r2.asked, ["default"]);
+});
+
+test("review_area records interrupted when no model can run the review", async () => {
+  const s = setup();
+  await published(s);
+  const none = 'run agent-run-1 (reviewer: reviewer) [failed · 00:00] Agent failed: No credential for model provider "x"';
+  const r = reviewer({ default: none, "x/y": none });
+  const result = await s.tools.reviewArea("A1", {}, { runTool: r.runTool, models: [null, "x/y"] });
+  assert.equal(result.verifier, "interrupted");
+  assert.equal(result.unavailable.length, 2);
+});
+
+test("write_summary records how the run ended", async () => {
+  const s = setup();
+  const summary = s.tools.writeSummary({ status: "incomplete", reason: "awaiting_grant" });
+  assert.deepEqual([summary.run_status, summary.reason], ["incomplete", "awaiting_grant"]);
+  const run = JSON.parse(fs.readFileSync(path.join(s.out, "run.json"), "utf8"));
+  assert.deepEqual([run.run_status, run.reason, run.repository], ["incomplete", "awaiting_grant", "acme/app"]);
+  assert.equal(s.tools.writeSummary({ status: "complete" }).run_status, "complete");
+});

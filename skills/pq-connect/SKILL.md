@@ -40,7 +40,7 @@ For **A GitHub repository**, each connection is its own call, with `wait: true`,
 
 On a host without `introspection_open`, give the same steps as the commands `introspection open --integrations github --wait` and `introspection open --repository --name <name> --wait` for the person to run, and wait for them to say they are done.
 
-**Stopping here.** For **Not now**, or a repository that does not clone, set up the output as step 3 says, naming the repository `unconnected` when there is none. Write `run.json` with `commit` and `checkout` null, `run_status` `incomplete` and `reason` `not_now` or `awaiting_grant`, then run `pq-fix`'s summary step and end.
+**Stopping here.** For **Not now**, or a repository that does not clone, set up the output as step 3 says, naming the repository `unconnected` when there is none. Write `run.json` with `commit` and `checkout` null, then call `write_summary` with `incomplete` and the reason, `not_now` or `awaiting_grant`, and end.
 
 ## 3. Set up the output
 

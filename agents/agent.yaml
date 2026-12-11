@@ -20,7 +20,7 @@ tools:
   - prepare_area
   - publish_area
   - wait_ci
-  - write_brief
+  - review_area
   - record_review
   - record_area
   - mark_ready
