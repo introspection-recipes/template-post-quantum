@@ -51,20 +51,16 @@ It checks `areas.json` against `findings.json` (at most eight areas, each findin
 
 **Interactive.** Call `review_artifacts` with `title` "Post-quantum: what should I fix?" and `items` from `cards/index.json`, in that order. Before it, one sentence in your reply: how many findings, how many are high, and that approving a card asks for a pull request, or for the steps for a person, and that nothing is merged.
 
-Record each decision in `$OUT/decisions.json`, keyed by area id:
-
-```json
-{ "A1": { "decision": "approved", "comment": null }, "A2": { "decision": "changes_requested", "comment": "keep RSA for the partner API until June" } }
-```
+The person's answers are recorded from the review itself; act on them:
 
 - **Approved**: the area goes to `pq-fix`. A comment with an approval is the person's instruction for how to build it; follow it.
-- **Changes requested**: revise the area as the comment says, write the cards again, and review only the revised cards once more. A second request for changes on the same area leaves it out, recorded as `changes_requested`.
+- **Changes requested**: revise the area as the comment says, write the cards again, and review only the revised cards once more. A second request for changes on the same area leaves it out.
 - **Not reviewed**, or the review cancelled: no change for that area.
 
-**Report only.** When the person asked for the report and no changes, skip the review: record every area `pending`, end with `show_artifact` on `$OUT/THREATS.md`, and say the cards are there for whenever they want fixes.
+**Report only.** When the person asked for the report and no changes, skip the review, end with `show_artifact` on `$OUT/THREATS.md`, and say the cards are there for whenever they want fixes.
 
-**Delegated.** `review_artifacts` declines when no one can answer. Write `decisions.json` with every area `pending`, run `pq-fix`'s summary step, and end. Nothing is fixed without a person's answer to the review.
+**Delegated.** `review_artifacts` declines when no one can answer. Run `pq-fix`'s summary step, and end. Nothing is fixed without a person's answer to the review.
 
 ## Done when
 
-`areas.json` and the cards pass `cards.mjs`, and `decisions.json` holds a decision for every area. Whether a different model reviews each pull request is asked later, in `pq-fix`, once its CI is green. Next is `pq-fix` for the approved areas; with none approved, its summary step only.
+`areas.json` and the cards pass `cards.mjs`, and the person has answered the review, or no one can. Whether a different model reviews each pull request is asked later, in `pq-fix`, once its CI is green. Next is `pq-fix` for the approved areas; with none approved, its summary step only.

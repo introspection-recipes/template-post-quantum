@@ -1,82 +1,63 @@
-// Decides which tool calls run. It holds three things the instructions also
-// say, so they do not rest on the instructions alone:
+// Refuses the operations the person keeps for themselves, and names the tool
+// that does each one instead, so the agent never has to phrase a command to
+// pass. Two things are the person's:
 //
-//   1. Only the lead commits, pushes or writes to the Git host, and what it
-//      writes there is a pull request it opens, as a draft or not, and marking
-//      that draft ready: nothing else.
-//   2. Nothing is pushed or opened for an area the person has not approved.
-//      A report-only run has no approvals, so it publishes nothing.
-//   3. A checkout is changed only in a worktree under the output folder's
-//      `worktrees/` directory, never where the person is working.
+//   1. Publishing. Nothing reaches the Git host from bash: publish_area pushes
+//      and opens or updates the draft, and mark_ready marks it ready, each for
+//      an area the person approved.
+//   2. Their checkout. It is changed only in an area's worktree under the
+//      output folder, which prepare_area makes: the lead's write and edit, and
+//      a git command that changes a checkout, are refused anywhere else in it,
+//      and so is what a worktree shares with it (the stash, the configuration,
+//      the remotes, branches and tags).
 //
-// It reads commands by name: `git` or `gh` as a word anywhere in the command,
-// outside quoted text. One hidden in a script, an alias, a variable or a
-// spelling the shell rejoins (`g""it`) is not seen: the boundary that cannot
-// be talked around is the access the session holds (the runtime's grant, or
-// the person's own login).
+// It reads commands as text. One hidden in a script written earlier is not
+// seen: the boundary that cannot be talked around is the access the session
+// holds (the runtime's grant, or the person's own login).
 //
 // Pure: no Pi imports, so it is tested directly.
 
-// Where pq-connect puts the output folder: `outputs/pq/` on the platform, and
-// `.pq/` inside the checkout for a local run (git ignores it through
-// .git/info/exclude). A variable the command does not set itself is no path:
-// each bash call is a new shell.
-const OUT_DIR = String.raw`(?:^|/)(?:outputs/pq|\.pq)`;
-const WORKTREE = new RegExp(`${OUT_DIR}/worktrees/`);
+const PUBLISH = "publish_area pushes the area's branch and opens or updates its draft; mark_ready marks it ready.";
 
-const TREE_CHANGING = new Set([
-  "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
-  "rebase", "reset", "restore", "revert", "rm", "switch",
-]);
-const GIT_OPTIONS = new Set(["--no-pager", "-P", "--no-optional-locks", "--version", "--help"]);
-// The settings `git -c` may carry: who commits, and how output looks. Any
-// other can redirect a push or run a command.
-const GIT_SETTINGS = /^(user\.(name|email)|commit\.gpgsign|tag\.gpgsign|init\.defaultbranch|advice\.\w+|color\.\w+|core\.(pager|quotepath))=/i;
-const PUSH_OPTIONS = /^(-u|--set-upstream|-q|--quiet|-v|--verbose|--porcelain|--progress|--no-progress|--force-with-lease(=.*)?)$/;
+const PUSH = /(?<![\w.-])git\b[^\n;&|]*\bpush\b/;
+const GH = /(?<![\w.-])gh\s+([\w-]+)(?:\s+([\w-]+))?([^\n;&|]*)/g;
 const GH_READS = {
   pr: new Set(["list", "view", "diff", "checks", "status"]),
   issue: new Set(["list", "view", "status"]),
   repo: new Set(["view"]),
-  run: new Set(["list", "view"]),
+  run: new Set(["list", "view", "watch"]),
   auth: new Set(["status"]),
   search: null, // every action reads
 };
-// A method, a field or an input makes `gh api` a write, attached forms
-// (-XPOST) included.
-const GH_API_WRITE = /^(-X|-f|-F|--method|--field|--raw-field|--input)/;
-// Git reads its directories and its settings from these too, so they are
-// refused like the options.
-const GIT_ENV = /(?<!\w)GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE|NAMESPACE|CONFIG\w*)=/;
-// A refspec that names where it lands: `main:main`, `+pq/a1:main`. A URL
-// (`https://…`, `git@host:path`) is not one.
-const REFSPEC_WITH_DESTINATION = /^\+?[\w./*-]*:(?!\/\/)([\w./*-]+)$/;
+const GH_API_WRITE = /\s(-X|--method|-f|-F|--field|--raw-field|--input)\b/;
 
-// A command that names a shell, `eval`, `source` or its other spelling `.`
-// where a command starts, or a `.sh` file, can run text as commands:
-// `sh -c '…'`, `echo '…' | bash`, `bash <<< '…'`, `cat <<EOF | sh`,
-// `. <(echo '…')`, a script written and run.
-const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k|fi|c|tc)?sh|eval|source)(?![\w.-])|(?:^|[;&|({!\n]|\bthen\b|\bdo\b|\belse\b)[ \t]*\.(?=\s)|\.sh(?![\w.-])/;
-// `git` or `gh` named in text: as a word, also right after a printf escape
-// (`\ngit`), which the shell turns into a line break.
-const NAMED_IN_TEXT = /(?:^|[^\w.-]|\\[ntr])(?:git|gh)(?![\w.-])/;
-const TEXT_FOR_A_SHELL = "This command names a shell or a script, and its quoted text or a heredoc mentions git or gh. That text cannot be told from commands the shell would run, so the command is refused. Run git and gh directly, in a command of their own.";
-const EXPANDED_TEXT = "A heredoc the shell expands mentions git or gh. Quote its delimiter (<<'EOF'), or run git first and put the result in a variable.";
-const WORD = String.raw`"[^"]*"|'[^']*'|[^\s;&|)]+`;
-// A command ends at `;`, `&`, `|`, a newline, `)` or a backtick.
-const TAIL = String.raw`((?:"[^"]*"|'[^']*'|[^;&|\n)\x60])*)`;
-// `git` or `gh` as a word, wherever it stands: after `if`, a wrapper, a path.
-const GIT = new RegExp(String.raw`(?<![\w.-])git(?=\s)${TAIL}`, "g");
-const GH = new RegExp(String.raw`(?<![\w.-])gh(?=\s)${TAIL}`, "g");
-const MOVES = new RegExp(String.raw`\(|\)|(?<![\w.-])(cd|pushd|popd)(?=[\s;&|)]|$)(?:[ \t]+(${WORD}))?`, "g");
-const ASSIGN = /(?<![\w$-])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|)]*)/g;
-// Stands in for a space or a separator inside quoted text.
-const FILL = "\u0001";
-// A directory the gate cannot tell, which is never a worktree.
-const UNKNOWN = "?";
-const ONLY_LEAD_BRANCHES = "Only the lead makes or changes branches. Check a commit out detached, and put what you would change in your report.";
+const CHANGES_TREE = new Set([
+  "add", "am", "apply", "checkout", "cherry-pick", "clean", "commit", "merge", "mv", "pull",
+  "rebase", "reset", "restore", "revert", "rm", "switch",
+]);
+const GIT_COMMAND = /(?<![\w.-])git((?:\s+(?:-C\s+\S+|-c\s+\S+|--no-pager|-P))*)\s+([\w-]+)([^\n;&|]*)/g;
+const CD = /(?<![\w.-])cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g;
 
-// cards.mjs names a card `NN-<area id>-<slug>.md`, and pq-fix's branch for
-// that area is `pq/<area id>`.
+const unquote = (word) => word.replace(/^["']|["']$/g, "");
+
+// A path with `.`, `..` and `~` resolved against `dir`.
+export function resolvePath(file, dir) {
+  let raw = unquote(String(file ?? "")).replace(/^@/, "");
+  const home = process.env.HOME ?? "";
+  if (raw === "~" || raw.startsWith("~/")) raw = `${home}${raw.slice(1)}`;
+  const joined = raw.startsWith("/") ? raw : `${String(dir ?? "").replace(/\/+$/, "")}/${raw}`;
+  const out = [];
+  for (const part of joined.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part);
+  }
+  return `/${out.join("/")}`;
+}
+
+const inside = (dir, file) => file === dir || file.startsWith(`${dir.replace(/\/+$/, "")}/`);
+
+// cards.mjs names a card `NN-<area id>-<slug>.md`.
 export function areaOfCard(file) {
   const m = /(?:^|\/)\d+-([a-z]\d+)-[^/]*\.md$/i.exec(String(file ?? ""));
   return m ? m[1].toLowerCase() : null;
@@ -94,397 +75,96 @@ export function reviewsFromText(text) {
   return reviews;
 }
 
-function areaOfBranch(name) {
-  const m = /^pq\/([a-z]\d+)[\w.-]*$/i.exec(name);
-  return m ? m[1].toLowerCase() : null;
-}
-
-function unquote(word) {
-  return word.replace(/^["']|["']$/g, "").replaceAll(FILL, " ");
-}
-
-// Takes each heredoc's body out of the command and into `texts`: a body is
-// text, not commands.
-function withoutHeredocs(command, texts) {
-  return command.replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2(?=\n|$)/g, (whole, quote, word, rest, body) => {
-    texts.push({ text: body, expands: !quote && /\$\(|`/.test(body) });
-    return `<<${word}${rest}`;
-  });
-}
-
-// The command with what is not a command taken out of the way: a comment is
-// dropped, and quoted text becomes one word, so a commit message or a search
-// pattern that mentions git starts nothing. A string the shell expands a
-// command in is left as it is. `bare` is the command with its quoted text
-// left out, and `texts` what was taken out. Text is never read as commands:
-// where it could reach a shell and names git or gh, the command is refused.
-function prepare(raw) {
-  const texts = [];
-  const command = withoutHeredocs(raw, texts);
-  let out = "";
-  let bare = "";
-  let i = 0;
-  while (i < command.length) {
-    const ch = command[i];
-    let piece = ch;
-    let shown = null;
-    if (ch === "\\") {
-      piece = command[i + 1] === "\n" ? " " : command.slice(i, i + 2);
-      i += 2;
-    } else if (ch === "#" && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
-      const end = command.indexOf("\n", i);
-      piece = "";
-      i = end === -1 ? command.length : end;
-    } else if (ch === "'" || ch === '"') {
-      let end = i + 1;
-      while (end < command.length && command[end] !== ch) end += ch === '"' && command[end] === "\\" ? 2 : 1;
-      if (end >= command.length) {
-        // No closing quote: the shell would refuse the command, so read the rest as it stands.
-        piece = command.slice(i + 1);
-        i = command.length;
-      } else {
-        const inner = command.slice(i + 1, end);
-        if (/^[\w./-]+$/.test(inner)) {
-          piece = inner;
-        } else if (ch === '"' && /\$\(|`/.test(inner)) {
-          // The shell runs what is inside `$( … )`, so this stays readable, and it is text too.
-          texts.push({ text: inner, expands: false });
-          piece = `"${inner}"`;
-        } else {
-          texts.push({ text: inner, expands: false });
-          piece = ch + inner.replace(/[\s;&|(){}!`#'"]/g, FILL) + ch;
-          shown = ch + ch;
-        }
-        i = end + 1;
-      }
-    } else {
-      i += 1;
-    }
-    out += piece;
-    bare += shown ?? piece;
-  }
-  return { command: out, bare, texts };
-}
-
-function expand(word, vars) {
-  return word.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name) => (name in vars ? vars[name] : whole));
-}
-
-// Variables the command has set before `end`, such as
-// `W=/out/worktrees; git -C $W/a1 …`.
-function assignments(command, end) {
-  const vars = {};
-  for (const m of command.slice(0, end).matchAll(ASSIGN)) vars[m[1]] = expand(unquote(m[2]), vars);
-  return vars;
-}
-
-function join(dir, target) {
-  return /^[/~$?]/.test(target) ? target : `${String(dir ?? "").replace(/\/+$/, "")}/${target}`;
-}
-
-// The directory a command at `index` runs in: each `cd`, `pushd` and `popd`
-// before it, a relative one taken from the directory before, and one inside
-// `( … )` ending with it.
-function directoryAt(command, index, cwd, vars) {
-  let dir = cwd ?? "";
-  let previous = dir;
-  const pushed = [];
-  const subshells = [];
-  for (const m of command.matchAll(MOVES)) {
-    if (m.index >= index) break;
-    if (m[0] === "(") {
-      subshells.push([dir, previous, pushed.length]);
-    } else if (m[0] === ")") {
-      const before = subshells.pop();
-      if (before) {
-        [dir, previous] = before;
-        pushed.length = Math.min(pushed.length, before[2]);
-      }
-    } else if (m[1] === "popd") {
-      [dir, previous] = [pushed.pop() ?? UNKNOWN, dir];
-    } else {
-      const target = m[2] === undefined ? null : expand(unquote(m[2]), vars);
-      if (m[1] === "pushd") pushed.push(dir);
-      if (target === "-") [dir, previous] = [previous, dir];
-      else [dir, previous] = [target === null ? UNKNOWN : join(dir, target), dir];
-    }
-  }
-  return dir;
-}
-
-// A path with its `.` and `..` resolved, or null when it climbs above where
-// it starts.
-function normalize(path) {
-  const out = [];
-  for (const [i, part] of path.split("/").entries()) {
-    if (part === "." || (part === "" && i > 0)) continue;
-    if (part !== "..") out.push(part);
-    else if (out.length > 1) out.pop();
-    else return null;
-  }
-  return out.join("/");
-}
-
-function under(pattern, path) {
-  const resolved = normalize(path);
-  return resolved !== null && pattern.test(resolved);
-}
-
-// The words of a command's tail, without its redirections, which the shell
-// takes wherever they stand (`git >/dev/null push origin main`).
-function words(tail) {
-  const out = [];
-  let target = false;
-  for (const m of tail.matchAll(/"[^"]*"|'[^']*'|\S+/g)) {
-    if (target) target = false;
-    else if (/^\d*(?:<<?<?|>>?|&>>?|<>)-?$/.test(m[0])) target = true;
-    else if (!/^\d*[<>]|^&>/.test(m[0])) out.push(unquote(m[0]));
-  }
-  return out;
-}
-
-// Splits `git [options] <verb> <rest…>`. Only the options named here may come
-// before the verb, so no option's value is taken for the verb.
-function parseGit(all, dir, vars) {
-  let i = 0;
-  for (; i < all.length; i++) {
-    const word = all[i];
-    if (word === "-C") {
-      dir = join(dir, expand(all[++i] ?? "", vars));
-    } else if (word === "-c") {
-      const setting = all[++i] ?? "";
-      if (!GIT_SETTINGS.test(setting)) return { refused: `git -c ${setting.split("=")[0]} is refused: only user.name, user.email and how output looks may be set there.` };
-    } else if (GIT_OPTIONS.has(word)) {
-      continue;
-    } else if (word.startsWith("-")) {
-      return { refused: `git ${word.split("=")[0]} is refused before the command. Name the directory with cd or -C.` };
-    } else {
-      break;
-    }
-  }
-  return { dir, verb: all[i] ?? "", rest: all.slice(i + 1) };
-}
-
-// The value of an option written `--name value`, `--name=value` or `-n value`.
-function optionValue(rest, long, short) {
-  for (let i = 0; i < rest.length; i++) {
-    if (rest[i] === long || rest[i] === short) return rest[i + 1] ?? "";
-    if (rest[i].startsWith(`${long}=`)) return rest[i].slice(long.length + 1);
-  }
-  return null;
-}
-
-function isPq(name) {
-  return /^pq\//.test(name ?? "");
-}
-
-export function createGate({ lead } = {}) {
+// `place()` names the person's checkout and the output folder once run.json
+// records them, and null before.
+export function createGate({ lead, place = () => null } = {}) {
   const approved = new Set();
+  // The person's last answer for each area's card.
+  const decisions = new Map();
 
-  function notApproved(area) {
-    return approved.has(area)
-      ? null
-      : `Area ${area.toUpperCase()} has no recorded approval from the review, so nothing is published for it.`;
+  function record(review) {
+    const area = areaOfCard(review.path);
+    if (!area) return;
+    if (review.decision === "approved") approved.add(area);
+    else if (review.decision === "changes_requested") approved.delete(area);
+    if (review.decision !== "not_reviewed" || !decisions.has(area)) decisions.set(area, review.decision);
   }
 
-  function checkPush(rest) {
-    if (!lead) return "Only the lead pushes. Put what you would change in your report.";
-    const positional = [];
-    for (const word of rest) {
-      if (!word.startsWith("-")) {
-        positional.push(word);
-      } else if (word === "--force" || word === "-f") {
-        return "A forced push is refused. Use --force-with-lease on your own pq/ branch.";
-      } else if (!PUSH_OPTIONS.test(word)) {
-        return `git push ${word} is refused: push pq/<area id> branches, with -u at most.`;
-      }
-    }
-    const refspecs = positional.slice(1);
-    if (refspecs.length === 0) return "Name the remote and the branch you push, as pq/<area id>, so its approval can be checked.";
-    for (const refspec of refspecs) {
-      const area = areaOfBranch(refspec);
-      if (!area) return `A push names only pq/<area id> branches, written out, with no destination after them: ${refspec} is refused.`;
-      const reason = notApproved(area);
-      if (reason) return reason;
-    }
-    return null;
+  // Whether `dir` is the person's checkout and not the output folder in it.
+  function theirs(dir) {
+    const where = place();
+    if (!where?.checkout) return false;
+    const checkout = resolvePath(where.checkout, "/");
+    const out = where.out ? resolvePath(where.out, "/") : null;
+    return inside(checkout, dir) && !(out && inside(out, dir)) && !dir.endsWith("/.git/info/exclude");
   }
 
-  function checkBranch(rest) {
-    const flags = rest.filter((w) => w.startsWith("-"));
-    const names = rest.filter((w) => !w.startsWith("-"));
-    // Deleting, renaming and copying name every branch they touch.
-    const rewrites = flags.some((f) => /^(-[dDmMcC]|--delete|--move|--copy)$/.test(f));
-    const forces = flags.some((f) => /^(-f|--force)$/.test(f));
-    // A name with no option that lists makes a branch.
-    const makes = names.length > 0 && !flags.some((f) => /^(-l|-a|-r|--list|--all|--remotes|--contains|--no-contains|--merged|--no-merged|--points-at)/.test(f));
-    if (!lead && (rewrites || forces || makes)) return ONLY_LEAD_BRANCHES;
-    if (!rewrites && !forces) return null;
-    // Forcing a branch names it first and where it goes second.
-    const other = (rewrites ? names : names.slice(0, 1)).find((name) => !isPq(name));
-    return other ? `git branch changes ${other}, which is the person's. Only pq/ branches are yours to change.` : null;
-  }
-
-  function checkWorktree(rest, dir, vars) {
-    const [action, ...args] = rest;
-    if (!["add", "remove", "move"].includes(action)) return null;
-    const paths = [];
-    let branch = null;
-    for (let i = 0; i < args.length; i++) {
-      if (/^(-b|-B)$/.test(args[i])) branch = args[++i] ?? "";
-      else if (args[i] === "--reason") i++;
-      else if (!args[i].startsWith("-")) paths.push(args[i]);
-    }
-    // `add` takes the path first, then what to check out there.
-    const targets = (action === "add" ? paths.slice(0, 1) : paths).map((path) => join(dir, expand(path, vars)));
-    if (targets.length === 0 || !targets.every((path) => under(WORKTREE, path))) {
-      return `git worktree ${action} is refused outside the output folder's worktrees/ directory.`;
-    }
-    if (action !== "add") return null;
-    const detached = args.some((w) => /^(-d|--detach)$/.test(w));
-    if (!lead) return detached && branch === null ? null : ONLY_LEAD_BRANCHES;
-    // A worktree on another branch would move that branch with every commit.
-    if (detached || (branch === null ? isPq(paths[1]) : isPq(branch))) return null;
-    return "git worktree add needs --detach or a pq/<area id> branch (-b pq/<area id>): a worktree on any other branch would move a branch that is the person's.";
-  }
-
-  function checkConfig(rest) {
-    const flags = rest.filter((w) => w.startsWith("-"));
-    const names = rest.filter((w) => !w.startsWith("-"));
-    const reads = /^(get|list|get-all|get-regexp|get-urlmatch|get-color|get-colorbool)$/.test(names[0] ?? "")
-      || flags.some((f) => /^(--get|--get-all|--get-regexp|--get-urlmatch|-l|--list|--show-origin|--show-scope)$/.test(f));
-    const writes = /^(set|unset|rename-section|remove-section|edit)$/.test(names[0] ?? "")
-      || flags.some((f) => /^(--add|--unset|--unset-all|--replace-all|--rename-section|--remove-section|-e|--edit)$/.test(f))
-      || (!reads && names.length >= 2);
-    return writes
-      ? "git config is refused: the configuration is shared with the person's checkout. Pass who commits as git -c user.name=… -c user.email=… commit."
-      : null;
-  }
-
-  // A fetch or a pull that names where a branch lands writes that branch.
-  function writesBranch(rest) {
-    for (const word of rest) {
-      const m = REFSPEC_WITH_DESTINATION.exec(word);
-      if (m && !isPq(m[1]) && !m[1].startsWith("refs/remotes/")) return m[1];
-    }
-    return null;
-  }
-
-  function checkGit(verb, rest, dir, vars) {
-    if (verb === "push") return checkPush(rest);
-    if (verb === "stash" && !/^(list|show)$/.test(rest[0] ?? "")) return "git stash is refused: the stash is shared with the person's checkout. To run the unchanged code, add a second worktree at the base commit under worktrees/.";
-    if (verb === "update-ref") return "git update-ref is refused: branches other than your pq/ ones are the person's.";
-    if (verb === "config") return checkConfig(rest);
-    if (verb === "remote" && /^(add|set-url|remove|rm|rename|set-head|set-branches)$/.test(rest.find((w) => !w.startsWith("-")) ?? "")) {
-      return "git remote is refused beyond reading: the remotes are shared with the person's checkout.";
-    }
-    if (verb === "tag" && rest.some((w) => /^(-f|--force|-d|--delete)$/.test(w))) return "git tag -f and -d are refused: tags are shared with the person's checkout.";
-    if (verb === "branch") return checkBranch(rest);
-    if (verb === "worktree") return checkWorktree(rest, dir, vars);
-    if (verb === "fetch" || verb === "pull") {
-      const written = writesBranch(rest);
-      if (written) return `git ${verb} would write ${written}, which is the person's. Fetch without a destination.`;
-    }
-    if (!TREE_CHANGING.has(verb)) return null;
-    if (!lead && verb === "commit") return "Only the lead commits. Put what you would change in your report.";
-    if (!under(WORKTREE, dir)) {
-      return `git ${verb} changes a checkout. Do it in a worktree under the output folder's worktrees/ directory, never in the person's checkout.`;
-    }
-    if (!lead && (verb === "checkout" || verb === "switch") && rest.some((w) => /^(-b|-B|-c|-C|--create|--force-create|--orphan)$/.test(w))) {
-      return ONLY_LEAD_BRANCHES;
-    }
-    if (verb === "checkout" || verb === "switch") {
-      // -B and -C move a branch that exists, and branches are shared with the person's checkout.
-      const moved = optionValue(rest, "--force-create", verb === "checkout" ? "-B" : "-C");
-      if (moved !== null && !isPq(moved)) return `git ${verb} would move ${moved || "a branch"}, which is the person's. Only pq/ branches are yours to change.`;
-    }
-    return null;
-  }
-
-  function checkGh(all) {
-    const [group, ...rest] = all;
-    if (group === undefined) return null;
-    if (!lead) return "Only the lead uses gh. Put what you found in your report.";
-    if (group === "api") {
-      return rest.some((word) => GH_API_WRITE.test(word))
-        ? "gh api with a method, a field or an input is refused: it can write. Read with gh pr list or gh pr view --json, and open a pull request with gh pr create."
-        : null;
-    }
-    let i = 0;
-    while (rest[i]?.startsWith("-")) i += /^(-R|--repo)$/.test(rest[i]) ? 2 : 1;
-    const action = rest[i] ?? "";
-    const reads = GH_READS[group];
-    if (reads === null || reads?.has(action)) return null;
-    if (group === "pr" && action === "merge") return "Merging is the person's. Nothing is merged.";
-    if (group === "pr" && action === "create") {
-      const head = optionValue(rest, "--head", "-H");
-      const area = head === null ? null : areaOfBranch(head.replace(/^[\w.-]+:/, ""));
-      if (!area) return "Name the branch with --head pq/<area id>, so its approval can be checked.";
-      return notApproved(area);
-    }
-    if (group === "pr" && action === "ready") {
-      // Marks a draft this run opened ready for review, named by its branch so
-      // its approval can be checked: never by number or URL, never undone.
-      const args = rest.slice(i + 1);
-      const area = args.length === 1 ? areaOfBranch(args[0]) : null;
-      if (!area) return "Name the branch: gh pr ready pq/<area id>, with nothing else, so its approval can be checked.";
-      return notApproved(area);
-    }
-    if (group === "pr") return `gh pr ${action} is refused: this Recipe opens pull requests (gh pr create --head pq/<area id>, --draft or not) and marks its drafts ready (gh pr ready pq/<area id>), and changes nothing else.`;
-    return `gh ${[group, action].filter(Boolean).join(" ")} is refused: this Recipe opens pull requests and marks its drafts ready, and writes nothing else to the Git host.`;
-  }
+  // Quoted text is not a command (a search pattern, a commit message), unless
+  // the command hands text to a shell.
+  const RUNS_TEXT = /(?<![\w.-])(?:(?:ba|z|da|k)?sh|eval|source)(?![\w.-])/;
+  const unquoted = (command) => (RUNS_TEXT.test(command) ? command : command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "''"));
 
   function checkBash(raw, cwd) {
-    const { command, bare, texts } = prepare(raw);
-    if (GIT_ENV.test(command)) return "Setting GIT_DIR, GIT_WORK_TREE, GIT_CONFIG or the like is refused. Name the directory with cd or -C.";
-    if (texts.some((t) => t.expands && NAMED_IN_TEXT.test(t.text))) return EXPANDED_TEXT;
-    if (RUNS_TEXT.test(bare) && texts.some((t) => NAMED_IN_TEXT.test(t.text))) return TEXT_FOR_A_SHELL;
-    for (const m of command.matchAll(GIT)) {
-      const vars = assignments(command, m.index);
-      const here = directoryAt(command, m.index, cwd, vars);
-      const local = { ...vars, PWD: here };
-      const parsed = parseGit(words(m[1]), here, local);
-      const reason = parsed.refused ?? checkGit(parsed.verb, parsed.rest, parsed.dir, local);
-      if (reason) return reason;
+    const command = unquoted(raw);
+    if (!lead && /(?<![\w.-])(git|gh)\s/.test(command)) {
+      return "A subagent reads and reports: git and gh are the lead's. Put what you found in your reply.";
     }
+    if (PUSH.test(command)) return `git push is not run from bash. ${PUBLISH}`;
     for (const m of command.matchAll(GH)) {
-      const reason = checkGh(words(m[1]));
-      if (reason) return reason;
+      const [, group, action = "", rest] = m;
+      if (group === "api" ? !GH_API_WRITE.test(` ${action}${rest}`) : GH_READS[group] === null || GH_READS[group]?.has(action)) continue;
+      if (group === "pr" && action === "merge") return "Merging is the person's. Nothing is merged.";
+      return `gh ${group} ${action} writes to the Git host, which is not done from bash. ${PUBLISH}`;
+    }
+    for (const m of command.matchAll(GIT_COMMAND)) {
+      const [, options, verb, rest] = m;
+      if (verb === "stash" && !/^\s*(list|show)\b/.test(rest)) return "The stash is shared with the person's checkout. To see the unchanged code, use the base worktree prepare_area made.";
+      if (verb === "config" && !/--get|--list|-l\b|\bget\b|\blist\b/.test(rest) && /\S+\s+\S+|--unset|--add|--replace-all|\bset\b|\bunset\b/.test(rest.trim())) {
+        return "The configuration is shared with the person's checkout. publish_area commits with who commits already set.";
+      }
+      if (verb === "remote" && /^\s*(add|set-url|remove|rm|rename|set-head|set-branches)\b/.test(rest)) return "The remotes are the person's.";
+      if ((verb === "branch" && /\s(-[dDmMcCf]|--delete|--move|--copy|--force)\b/.test(rest)) || verb === "update-ref" || (verb === "tag" && /\s(-[df]|--delete|--force)\b/.test(rest))) {
+        return "Branches and tags are shared with the person's checkout. prepare_area makes the area's own branch.";
+      }
+      if (!CHANGES_TREE.has(verb)) continue;
+      // Where the command runs: its last `cd` before it, then `-C`.
+      let dir = cwd;
+      for (const c of command.slice(0, m.index).matchAll(CD)) dir = resolvePath(c[1], dir);
+      const at = /-C\s+(\S+)/.exec(options);
+      if (at) dir = resolvePath(at[1], dir);
+      if (theirs(dir)) return `git ${verb} would change the person's checkout. Work in the area's worktree under the output folder, which prepare_area makes.`;
     }
     return null;
   }
 
   return {
     approved,
+    decisions,
 
     // `details.reviews` of a review_artifacts result: { path, decision }. An
-    // approval stands until a later review asks for changes to the same card;
-    // a card left unreviewed changes nothing.
+    // approval stands until a later review asks for changes to the same card.
     recordReview(details) {
-      for (const review of details?.reviews ?? []) {
-        const area = areaOfCard(review.path);
-        if (!area) continue;
-        if (review.decision === "approved") approved.add(area);
-        else if (review.decision === "changes_requested") approved.delete(area);
-      }
+      for (const review of details?.reviews ?? []) record(review);
     },
 
-    // Rebuilds the approvals from every review answer in the session, oldest
-    // first. The session's own record is the source on every host: a terminal
-    // answers in the tool's result, and a host that pauses the task rewrites
-    // that result when the task resumes, with no second tool_result event.
+    // Rebuilds the answers from every review answer in the session, oldest
+    // first. The session's own record is the source on every host: a host
+    // that pauses the task rewrites the tool's result when it resumes, with no
+    // second tool_result event.
     replaceReviews(texts) {
       approved.clear();
-      for (const text of texts) this.recordReview({ reviews: reviewsFromText(text) });
+      decisions.clear();
+      for (const text of texts) for (const review of reviewsFromText(text)) record(review);
     },
 
-    // Returns why a call is refused, or null to let it run.
+    // Why a call is refused, or null to let it run.
     check(toolName, input, cwd = "") {
       if (toolName === "bash") return checkBash(String(input?.command ?? ""), cwd);
-      // A subagent has no write or edit tool, and reports what it found to the
-      // lead; this holds it should one be given either.
-      if (!lead && (toolName === "write" || toolName === "edit")) {
-        return "A subagent changes no file, its own worktree included. Put what you found, with path:line and the fix you suggest, in your reply to the lead.";
+      if (toolName === "write" || toolName === "edit") {
+        if (!lead) return "A subagent changes no file. Put what you found, with path:line and the fix you suggest, in your reply to the lead.";
+        if (theirs(resolvePath(input?.path, cwd))) {
+          return `${input?.path} is in the person's checkout, which stays as it is. Change files in the area's worktree under the output folder, which prepare_area makes.`;
+        }
       }
       return null;
     },

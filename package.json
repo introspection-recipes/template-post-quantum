@@ -17,7 +17,8 @@
     "test": "node --test test/*.test.mjs"
   },
   "peerDependencies": {
-    "@introspection-ai/recipes": ">=0.72.0"
+    "@introspection-ai/recipes": ">=0.72.0",
+    "typebox": "*"
   },
   "pi": {
     "agents": [
@@ -31,7 +32,7 @@
     ],
     "extensions": [
       "./extensions/continue-until.mjs",
-      "./extensions/gate.mjs"
+      "./extensions/post-quantum.mjs"
     ]
   }
 }
